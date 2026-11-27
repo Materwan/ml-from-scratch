@@ -1,22 +1,14 @@
 import numpy as np
 from .model import Model
+from .train import train
 
 if __name__ == "__main__":
 
-    np.random.seed(14)
+    np.random.seed(42)
 
-    model = Model(2, [3, 1], 0.1)
+    model = Model.from_yaml("./example.yaml")
 
     X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]])
     y = np.array([[0, 1, 1, 0]])
 
-    for i in range(5000):
-
-        y_pred = model.forward(X)
-        print(model.calc_loss(y_pred, y))
-        dW, db = model.backward(y_pred, y)
-        model.update(dW, db)
-
-    y_pred = model.forward(X)
-    print(y_pred.shape, y_pred)
-    print(model.calc_loss(y_pred, y))
+    train(model, X, y, 500)

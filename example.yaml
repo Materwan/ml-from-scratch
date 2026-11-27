@@ -1,0 +1,9 @@
+model:
+  input_size: 2
+  loss: logloss
+  learning_rate: 1
+  layers:
+    - size: 16
+      activation: relu
+    - size: 1
+      activation: sigmoid
