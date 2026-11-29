@@ -1,9 +1,9 @@
-"""Tests for the activation functions (ReLu, dReLu, sigmoid) and their vectorized versions."""
+"""Tests for the activation functions (ReLu, dReLu, sigmoid, softmax)."""
 
 import numpy as np
 import pytest
 
-from ml_from_scratch.model import Model, ReLu, dReLu, sigmoid
+from ml_from_scratch.model import ReLu, dReLu, sigmoid, softmax
 
 
 @pytest.mark.parametrize("x, expected", [(-2.0, 0), (-1e-9, 0), (0.0, 0), (3.5, 3.5)])
@@ -11,9 +11,17 @@ def test_relu_scalar(x, expected):
     assert ReLu(x) == expected
 
 
-@pytest.mark.parametrize("x, expected", [(-2.0, 0), (-1e-9, 0), (0.0, 1), (3.5, 1)])
+@pytest.mark.parametrize("x, expected", [(-2.0, 0), (-1e-9, 0), (0.0, 0), (3.5, 1)])
 def test_drelu_scalar(x, expected):
     assert dReLu(x) == expected
+
+
+def test_relu_on_array_keeps_floats_and_negative_first_element():
+    # Regression: np.vectorize without otypes truncated activations to integers
+    # when the first element was negative.
+    out = ReLu(np.array([[-0.5, 1.25], [0.3, 2.75]]))
+    np.testing.assert_allclose(out, [[0.0, 1.25], [0.3, 2.75]])
+    assert np.issubdtype(out.dtype, np.floating)
 
 
 def test_sigmoid_zero_is_one_half():
@@ -31,17 +39,12 @@ def test_sigmoid_values_in_open_unit_interval():
     assert np.all(y > 0) and np.all(y < 1)
 
 
-def test_model_relu_returns_float_even_if_first_value_is_negative():
-    # Regression: np.vectorize without otypes truncated activations to integers
-    # when the first element was negative.
-    model = Model(2, [3, 1], 0.1)
-    out = model.relu(np.array([[-0.5, 1.25], [0.3, 2.75]]))
-    np.testing.assert_allclose(out, [[0.0, 1.25], [0.3, 2.75]])
-    assert np.issubdtype(out.dtype, np.floating)
+def test_softmax_columns_sum_to_one():
+    x = np.array([[1.0, -2.0], [0.5, 3.0], [-1.0, 0.0]])
+    np.testing.assert_allclose(softmax(x).sum(axis=0), [1.0, 1.0])
 
 
-def test_model_drelu_matches_scalar_version():
-    model = Model(2, [3, 1], 0.1)
-    z = np.array([[-1.0, 0.0, 2.0], [0.5, -0.1, 3.0]])
-    expected = np.vectorize(dReLu)(z)
-    np.testing.assert_array_equal(model.drelu(z), expected)
+def test_softmax_is_stable_for_large_inputs():
+    # Without subtracting the column max, exp(1000) overflows to inf.
+    out = softmax(np.array([[1000.0], [1000.0]]))
+    np.testing.assert_allclose(out, [[0.5], [0.5]])

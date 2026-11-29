@@ -9,7 +9,7 @@ from ml_from_scratch.model import Model
 @pytest.fixture
 def model():
     np.random.seed(0)
-    return Model(2, [3, 1], 0.1)
+    return Model(2, [(3, "relu"), (1, "sigmoid")], "logloss", 0.1)
 
 
 def test_loss_matches_manual_binary_cross_entropy(model):

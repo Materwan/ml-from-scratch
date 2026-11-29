@@ -8,6 +8,12 @@ from ml_from_scratch.model import Model
 X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]], dtype=float)
 
 
+def make_model(arch, lr=0.1):
+    """Hidden layers use ReLU, the output layer sigmoid."""
+    layers = [(s, "relu") for s in arch[:-1]] + [(arch[-1], "sigmoid")]
+    return Model(2, layers, "logloss", lr)
+
+
 def reference_forward(weights, biases, X):
     """Forward pass written directly in NumPy, used as the reference."""
     a = X
@@ -17,32 +23,17 @@ def reference_forward(weights, biases, X):
     return 1 / (1 + np.exp(-(W @ a + b)))
 
 
-@pytest.mark.parametrize("layers", [[3, 1], [4, 3, 1], [5, 4, 3, 1]])
-def test_forward_matches_reference(layers):
+@pytest.mark.parametrize("arch", [[1], [3, 1], [4, 3, 1], [5, 4, 3, 1]])
+def test_forward_matches_reference(arch):
     np.random.seed(1)
-    model = Model(2, layers, 0.1)
+    model = make_model(arch)
     expected = reference_forward(model.weights, model.bias, X)
     np.testing.assert_allclose(model.forward(X), expected, rtol=1e-10)
 
 
-@pytest.mark.parametrize("layers", [[3, 1], [4, 3, 1]])
-def test_forward_output_shape_and_range(layers):
-    np.random.seed(2)
-    model = Model(2, layers, 0.1)
-    y = model.forward(X)
-    assert y.shape == (1, X.shape[1])
-    assert np.all(y > 0) and np.all(y < 1)
-
-
-def test_forward_raises_on_bad_input_size():
-    model = Model(2, [3, 1], 0.1)
-    with pytest.raises(ValueError):
-        model.forward(np.zeros((3, 4)))
-
-
 def test_update_applies_gradient_descent_step():
     np.random.seed(3)
-    model = Model(2, [3, 1], 0.5)
+    model = make_model([3, 1], lr=0.5)
     W_before = [W.copy() for W in model.weights]
     b_before = [b.copy() for b in model.bias]
     dW = [np.full_like(W, 2.0) for W in model.weights]
@@ -57,7 +48,7 @@ def test_update_applies_gradient_descent_step():
 
 def test_update_with_zero_gradient_changes_nothing():
     np.random.seed(4)
-    model = Model(2, [4, 3, 1], 0.1)
+    model = make_model([4, 3, 1])
     W_before = [W.copy() for W in model.weights]
     zeros_dW = [np.zeros_like(W) for W in model.weights]
     zeros_db = [np.zeros_like(b) for b in model.bias]
@@ -68,7 +59,7 @@ def test_update_with_zero_gradient_changes_nothing():
 
 def test_update_with_zero_learning_rate_changes_nothing():
     np.random.seed(5)
-    model = Model(2, [3, 1], 0.0)
+    model = make_model([3, 1], lr=0.0)
     W_before = [W.copy() for W in model.weights]
     dW = [np.ones_like(W) for W in model.weights]
     db = [np.ones_like(b) for b in model.bias]

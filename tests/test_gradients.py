@@ -12,7 +12,13 @@ from ml_from_scratch.model import Model
 X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]], dtype=float)
 Y = np.array([[0, 1, 1, 0]], dtype=float)
 H = 1e-6
-ARCHITECTURES = [[3, 1], [4, 3, 1], [5, 4, 3, 1]]
+ARCHITECTURES = [[1], [3, 1], [4, 3, 1], [5, 4, 3, 1]]
+
+
+def make_model(arch, lr=0.1):
+    """Hidden layers use ReLU, the output layer sigmoid."""
+    layers = [(s, "relu") for s in arch[:-1]] + [(arch[-1], "sigmoid")]
+    return Model(2, layers, "logloss", lr)
 
 
 def numerical_grads(model, X, Y):
@@ -41,7 +47,7 @@ def analytic_grads(model, X, Y):
 @pytest.fixture(params=ARCHITECTURES, ids=lambda a: "-".join(map(str, a)))
 def model(request):
     np.random.seed(0)
-    return Model(2, request.param, 0.1)
+    return make_model(request.param)
 
 
 def test_gradient_shapes_match_parameters(model):
@@ -69,7 +75,16 @@ def test_db_matches_numerical_gradient(model):
 
 def test_backward_raises_on_shape_mismatch():
     np.random.seed(0)
-    model = Model(2, [3, 1], 0.1)
+    model = make_model([3, 1])
     y_pred = model.forward(X)
     with pytest.raises(ValueError):
         model.backward(y_pred, Y[:, :2])
+
+
+def test_backward_raises_when_hidden_activation_has_no_derivative():
+    # Sigmoid is only supported in the output layer: it has no hidden-layer derivative here.
+    np.random.seed(0)
+    model = Model(2, [(3, "sigmoid"), (1, "sigmoid")], "logloss", 0.1)
+    y_pred = model.forward(X)
+    with pytest.raises(ValueError, match="derivate"):
+        model.backward(y_pred, Y)

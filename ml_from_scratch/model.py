@@ -120,27 +120,13 @@ class Model:
             )
 
         self.last_in = X
-
-        i = 1
-
-        self.outputs[0] = np.matmul(self.weights[0], X) + self.bias[0]
-        self.activations[0] = ACTIVATIONS[self.activation_fn[0]](self.outputs[0])
-
-        while i < self.nb_layers - 1:
-
-            self.outputs[i] = (
-                np.matmul(self.weights[i], self.activations[i - 1]) + self.bias[i]
-            )
+        a = X
+        for i in range(self.nb_layers):
+            self.outputs[i] = np.matmul(self.weights[i], a) + self.bias[i]
             self.activations[i] = ACTIVATIONS[self.activation_fn[i]](self.outputs[i])
+            a = self.activations[i]
 
-            i += 1
-
-        self.outputs[i] = (
-            np.matmul(self.weights[i], self.activations[i - 1]) + self.bias[i]
-        )
-        self.activations[i] = ACTIVATIONS[self.activation_fn[i]](self.outputs[i])
-
-        return self.activations[i]
+        return a
 
     def calc_loss(self, y_pred: np.ndarray, y_true: np.ndarray):
         return self.loss(y_pred, y_true)
@@ -154,47 +140,28 @@ class Model:
                 f"but got : y_pred shape : {y_pred.shape} != y_true shape : {y_true.shape}."
             )
 
-        dZ: List[np.ndarray] = [np.ndarray(0)] * self.nb_layers
         dW: List[np.ndarray] = [np.ndarray(0)] * self.nb_layers
         db: List[np.ndarray] = [np.ndarray(0)] * self.nb_layers
 
-        i = self.nb_layers - 1
+        # Output layer (sigmoid + binary cross-entropy collapse to ŷ - y), averaged over the batch.
+        dZ = (y_pred - y_true) / y_true.shape[1]
 
-        dZ[i] = (y_pred - y_true) / y_true.shape[1]
-        dW[i] = np.matmul(dZ[i], np.transpose(self.activations[i - 1]))
-        db[i] = dZ[i].sum(axis=1, keepdims=True)
+        for i in reversed(range(self.nb_layers)):
+            prev = self.last_in if i == 0 else self.activations[i - 1]
+            dW[i] = np.matmul(dZ, np.transpose(prev))
+            db[i] = dZ.sum(axis=1, keepdims=True)
 
-        i -= 1
-
-        while i > 0:
-
-            if ACTIVATION_DERIVATIVES.get(self.activation_fn[i]) is None:
-                raise ValueError(
-                    "The activation function don't have derivate or does not exist"
-                    f"got {self.activation_fn[i]}, expected in"
-                    f"[{" ".join(ACTIVATION_DERIVATIVES.keys())}]"
+            if i > 0:
+                name = self.activation_fn[i - 1]
+                if ACTIVATION_DERIVATIVES.get(name) is None:
+                    raise ValueError(
+                        "The activation function don't have derivate or does not exist "
+                        f"got {name}, expected in [{' '.join(ACTIVATION_DERIVATIVES.keys())}]"
+                    )
+                dZ = np.multiply(
+                    np.matmul(np.transpose(self.weights[i]), dZ),
+                    ACTIVATION_DERIVATIVES[name](self.outputs[i - 1]),
                 )
-            dZ[i] = np.multiply(
-                np.matmul(np.transpose(self.weights[i + 1]), dZ[i + 1]),
-                ACTIVATION_DERIVATIVES[self.activation_fn[i]](self.outputs[i]),
-            )
-            dW[i] = np.matmul(dZ[i], np.transpose(self.activations[i - 1]))
-            db[i] = dZ[i].sum(axis=1, keepdims=True)
-
-            i -= 1
-
-        if ACTIVATION_DERIVATIVES.get(self.activation_fn[i]) is None:
-            raise ValueError(
-                "The activation function don't have derivate or does not exist "
-                f"got {self.activation_fn[i]}, "
-                f"expected in [{" ".join(ACTIVATION_DERIVATIVES.keys())}]"
-            )
-        dZ[i] = np.multiply(
-            np.matmul(np.transpose(self.weights[i + 1]), dZ[i + 1]),
-            ACTIVATION_DERIVATIVES[self.activation_fn[i]](self.outputs[i]),
-        )
-        dW[i] = np.matmul(dZ[i], np.transpose(self.last_in))
-        db[i] = dZ[i].sum(axis=1, keepdims=True)
 
         return dW, db
 
