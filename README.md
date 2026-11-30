@@ -2,7 +2,7 @@
 
 A dense neural network written by hand in NumPy: forward pass, backpropagation and gradient descent, no framework. The point is not performance but watching every gradient go by.
 
-**Status**: work in progress (started 17/11/2026, phase 0 of the 2026-2027 ML plan). What exists today: a fully connected MLP built from a YAML config, ReLU in the hidden layers, sigmoid at the output, binary cross-entropy, full-batch gradient descent, and a test suite that checks the gradients numerically. The demo learns XOR.
+**Status**: work in progress (started 17/11/2026, phase 0 of the 2026-2027 ML plan). What exists today: a fully connected MLP built from a YAML config, ReLU in the hidden layers, sigmoid at the output, binary cross-entropy, gradient descent (full batch or mini-batch), and a test suite that checks the gradients numerically. The demo learns XOR.
 
 ## Why this repo
 
@@ -18,8 +18,10 @@ Phase goal: a clean, tested v0.1 before 20 December 2026.
 - ReLU for hidden layers, sigmoid for the output layer;
 - mean binary cross-entropy, with `eps = 1e-7` clipping to avoid `log(0)`;
 - full backpropagation: output `dZ = (ŷ - y) / m`, then layer by layer upwards;
-- SGD update of weights and biases;
-- XOR learned with 2 inputs, 3 hidden units and 1 output (the example config uses 16 hidden units);
+- gradient descent update of weights and biases, full batch or mini-batch (`batch_size`: consecutive slices, no shuffling);
+- epochs, batch size and seed read from the config;
+- per-run log: `runs/<timestamp>/config.yaml` and `history.csv` (loss per epoch);
+- XOR learned with the example config (2 inputs, 16 ReLU hidden units, 1 sigmoid output);
 - categorical cross-entropy (`categorical_logloss`) for a softmax output: forward gives columns summing to 1, and `backward` matches finite differences of the loss on a 3-class model.
 
 Only ReLU has a hidden-layer derivative.
@@ -36,7 +38,7 @@ Dependencies: NumPy, PyYAML (config loading) and tqdm (progress bar). pytest is 
 
 ## Configuration
 
-The architecture and learning rate live in `example.yaml`:
+The architecture, learning rate, training loop and seed live in `example.yaml`:
 
 ```yaml
 model:
@@ -48,9 +50,14 @@ model:
       activation: relu
     - size: 1
       activation: sigmoid
+epoch: 500
+batch_size: 3
+seed: 42
 ```
 
-Accepted activations: `relu`, `sigmoid`, `softmax`. Hidden layers accept only `relu`; `softmax` is meant for a multi-class output layer. Accepted losses: `logloss` (binary cross-entropy, with `sigmoid`) and `categorical_logloss` (with `softmax`, one-hot labels).
+`epoch` is required. `batch_size` is optional: without it, each epoch makes one update on the full dataset. `seed` defaults to 42.
+
+Accepted activations: `relu`, `sigmoid`, `softmax`. Only `relu` has a hidden-layer derivative, so it is the only activation that trains in a hidden layer; `softmax` is meant for a multi-class output layer. Accepted losses: `logloss` (binary cross-entropy, with `sigmoid`) and `categorical_logloss` (with `softmax`, one-hot labels).
 
 ## Run the demo
 
@@ -60,7 +67,7 @@ Run from the repository root, because the config path is relative:
 uv run python -m ml_from_scratch.main
 ```
 
-`main.py` loads `./example.yaml`, seeds NumPy at 42, trains for 500 full-batch iterations on the four XOR points and shows the loss in a progress bar. Batch and epochs are set in code, not in the config.
+`main.py` loads `./example.yaml` (or the config path given as argument), trains on the four XOR points for `epoch` epochs with `batch_size` points per update (so the example config makes two updates per epoch) and shows the loss in a progress bar. Each run is written to `runs/<timestamp>/`.
 
 ```python
 X = [[0, 1, 0, 1],
@@ -74,14 +81,17 @@ y = [[0, 1, 1, 0]]
 uv run pytest
 ```
 
-The suite (62 tests) covers:
+The suite (66 tests) covers:
 
 - `test_activations.py`: ReLU, its derivative, sigmoid and softmax, including the overflow case;
 - `test_model.py`: weight and bias shapes, YAML loading (binary and categorical configs), single-layer and softmax forward passes, input and config validation, including the loss/activation pairing rules (no relu output, softmax only with `categorical_logloss`, sigmoid only with `logloss`);
 - `test_forward_update.py`: forward pass against a NumPy reference, and the SGD update;
 - `test_gradients.py`: `backward` against central finite differences for every parameter, for 1 to 4 layers, plus shape checks and error paths (including softmax in a hidden layer), and a 3-output softmax model checked numerically with `categorical_logloss`;
 - `test_loss.py`: binary cross-entropy values, batch mean, saturation and shape errors; categorical cross-entropy value, saturation and shape error;
-- `test_train.py`: XOR is learned with the example config, training lowers the loss, and a 3-class softmax model learns three clusters.
+- `test_config.py`: `load_config` reads `epoch` and `batch_size`, and rejects a config without `epoch`;
+- `test_train.py`: XOR is learned with the example config, training lowers the loss (full batch and mini-batch), `train` writes `config.yaml` and `history.csv` to a run directory, and a 3-class softmax model learns three clusters.
+
+`conftest.py` runs every test in a temporary directory, so the `runs/` logs stay out of the repo.
 
 ## How it works
 
@@ -110,26 +120,27 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 
 | File | Role |
 |---|---|
-| `ml_from_scratch/model.py` | `Model`: config validation, initialisation, `from_yaml`, `forward`, `calc_loss`, `backward`, `update`; activation and loss tables |
-| `ml_from_scratch/train.py` | `train`: full-batch loop with a tqdm progress bar |
-| `ml_from_scratch/main.py` | XOR demo: data, seed, training run |
+| `ml_from_scratch/model.py` | `Model`: config validation, initialisation, `from_yaml`, `forward`, `calc_loss`, `backward`, `update`, `train` (epoch and mini-batch loop with a tqdm progress bar), `log_run`; activation and loss tables |
+| `ml_from_scratch/config.py` | `load_config`: reads `epoch` and `batch_size` next to the model |
+| `ml_from_scratch/main.py` | XOR demo: data and training run |
 | `example.yaml` | model config: input size, loss, learning rate, layers |
-| `tests/` | pytest suite (see above) |
+| `tests/` | pytest suite (see above), with `conftest.py` |
 | `pyproject.toml` | project metadata, dependencies, pytest settings |
 
 ## Known limitations
 
 - The output layer is assumed to be sigmoid + `logloss`, or softmax + `categorical_logloss`: `backward` uses `ŷ - y` there without checking the activation or the loss. Any other pairing gives wrong gradients silently.
-- Hidden layers need a derivative in `ACTIVATION_DERIVATIVES`, so only ReLU works there today; `sigmoid` in a hidden layer raises an error in `backward`.
+- Hidden layers need a derivative in `ACTIVATION_DERIVATIVES`, so only ReLU works there today; `sigmoid` or `softmax` in a hidden layer raises an error in `backward`.
 - No regression. Softmax models are trained by `train` only through the loss named in the config; no example config or demo uses softmax yet.
-- Full batch only: there is no shuffling and no mini-batch loop.
-- No weight saving, no validation split, no metrics file.
-- Batch size, epochs and seed are in code (`main.py`), not in the config.
+- Mini-batches are consecutive slices in the order given: there is no shuffling between epochs.
+- With `batch_size`, `train` makes one update per batch, and the epoch loss it logs is the sum of the batch losses (each one a mean over its batch), not the mean over the whole dataset.
+- No weight saving, no validation split, no accuracy: `history.csv` only holds the loss per epoch.
+- Two runs started within the same second share a `runs/<timestamp>/` name, and the second one fails with `FileExistsError`.
 
 ## Next steps
 
-- [ ] `train.py` driven by the config file (batch, epochs, seed) with metrics logged to CSV;
-- [ ] a multi-class example config (softmax + `categorical_logloss`) trained by `train`; mini-batches with shuffling;
+- [x] training driven by the config file (epochs, batch size, seed) with the loss logged to CSV;
+- [ ] a multi-class example config (softmax + `categorical_logloss`) with its own demo data; shuffling between epochs;
 - [ ] comparison with an equivalent PyTorch implementation (same init, same seed);
 - [ ] MNIST with a dense network from scratch, with a target accuracy written down before the run;
 - [ ] `v0.1` tag.

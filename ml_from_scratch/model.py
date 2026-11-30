@@ -62,30 +62,10 @@ LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
 }
 
 
-def log_run(history: Dict[str, List[Any]], epoch: int):
-
-    if not os.path.isdir(RUNS_DIR):
-        os.mkdir(RUNS_DIR)
-
-    timestamp = datetime.datetime.now().strftime("%Y-%m-%dT%H.%M.%SZ")
-    filename = timestamp + ".csv"
-
-    run_path = os.path.join(RUNS_DIR, filename)
-
-    try:
-        values = zip(list(range(1, epoch + 1)), *history.values())
-
-        with open(run_path, "w") as file:
-            writer = csv.writer(file, lineterminator="\n")
-
-            writer.writerow(["epoch"] + list(history.keys()))
-
-            writer.writerows(values)
-
-        print(f"Log write at {run_path}")
-    except Exception:
-        if os.path.exists(run_path):
-            os.remove(run_path)
+def chunk_by_size(arr: np.ndarray, n: int, axis: int = -1) -> List[np.ndarray]:
+    size = arr.shape[axis]
+    indices = list(range(n, size, n))
+    return np.split(arr, indices, axis=axis)
 
 
 class Model:
@@ -96,6 +76,7 @@ class Model:
         layers: List[Tuple[int, str]],
         loss: str,
         learning_rate: float,
+        seed: Optional[int] = None,
     ):
         if any([type(layers[i][0]) != int for i in range(len(layers))]):
             raise ValueError("Layer sizes must be int.")
@@ -121,8 +102,16 @@ class Model:
                 "is only compatible with cross log loss."
             )
 
-        self.input_size = self.input_size = input_size
+        if seed is not None:
+            self.seed = seed
+        else:
+            self.seed = 42
+        np.random.seed(self.seed)
+
+        self.input_size = input_size
+        self.layers = layers
         self.nb_layers = len(layers)
+        self.loss_name = loss
         self.loss = LOSSES.get(loss)
         if self.loss is None:
             raise ValueError(
@@ -164,13 +153,18 @@ class Model:
         input_size = model["input_size"]
         loss = model["loss"]
         learning_rate = model["learning_rate"]
+        seed = data.get("seed")
         layers = []
 
         for layer in model["layers"]:
             layers.append((layer["size"], layer["activation"]))
 
         return Model(
-            input_size=input_size, layers=layers, loss=loss, learning_rate=learning_rate
+            input_size=input_size,
+            layers=layers,
+            loss=loss,
+            learning_rate=learning_rate,
+            seed=seed,
         )
 
     def _forward(self, X: np.ndarray) -> np.ndarray:
@@ -232,8 +226,59 @@ class Model:
             self.weights[i] = self.weights[i] - dW[i] * self.lr
             self.bias[i] = self.bias[i] - db[i] * self.lr
 
+    def log_run(self, history: Dict[str, List[Any]], epoch: int, batch_size: int):
+
+        if not os.path.isdir(RUNS_DIR):
+            os.mkdir(RUNS_DIR)
+
+        timestamp = datetime.datetime.now().strftime("%Y-%m-%dT%H.%M.%SZ")
+
+        run_dir = os.path.join(RUNS_DIR, timestamp)
+        run_history = os.path.join(run_dir, "history.csv")
+        run_config = os.path.join(run_dir, "config.yaml")
+
+        os.mkdir(run_dir)
+
+        try:
+            run_data: Dict[str, Any] = {
+                "model": {
+                    "input_size": self.input_size,
+                    "loss": self.loss_name,
+                    "learning_rate": self.lr,
+                    "layers": [
+                        {"size": layer[0], "activation": layer[1]}
+                        for layer in self.layers
+                    ],
+                },
+                "epoch": epoch,
+                "batch_size": batch_size,
+            }
+            if self.seed is not None:
+                run_data["seed"] = self.seed
+
+            with open(run_config, "w") as file:
+                yaml.dump(run_data, file)
+
+            values = zip(list(range(1, epoch + 1)), *history.values())
+
+            with open(run_history, "w") as file:
+                writer = csv.writer(file, lineterminator="\n")
+
+                writer.writerow(["epoch"] + list(history.keys()))
+
+                writer.writerows(values)
+
+            print(f"Log write at {run_dir}")
+        except Exception:
+            if os.path.exists(run_dir):
+                os.rmdir(run_dir)
+
     def train(
-        self, X: np.ndarray, y: np.ndarray, epoch: int, batch_size: Optional[int] = None
+        self,
+        X: np.ndarray,
+        y: np.ndarray,
+        epoch: int,
+        batch_size: Optional[int] = None,
     ) -> Dict[str, List[Any]]:
 
         batch: List[Tuple[np.ndarray, np.ndarray]]
@@ -242,32 +287,34 @@ class Model:
         history: Dict[str, List[Any]] = {"loss": losses}
 
         if batch_size:
-            nb_sample = X.shape[-1]
             batch = list(
                 zip(
-                    np.array_split(X, nb_sample // batch_size),
-                    np.array_split(y, nb_sample // batch_size),
+                    chunk_by_size(X, batch_size),
+                    chunk_by_size(y, batch_size),
                 )
             )
 
         else:
+            batch_size = X.shape[-1]
             batch = [(X, y)]
 
         tr = trange(epoch)
         for i in tr:
 
+            loss: float = 0.0
+
             for _X, _y in batch:
 
                 y_pred = self._forward(_X)
-                loss = self._calc_loss(y_pred=y_pred, y_true=_y)
+                loss += self._calc_loss(y_pred=y_pred, y_true=_y)
                 dW, db = self._backward(y_pred=y_pred, y_true=_y)
                 self._update(dW, db)
 
-                losses.append(loss)
+            losses.append(loss)
 
-                tr.set_description("Epoch %i" % (i + 1))
-                tr.set_postfix(loss=loss)
+            tr.set_description("Epoch %i" % (i + 1))
+            tr.set_postfix(loss=loss)
 
-        log_run(history, epoch)
+        self.log_run(history, epoch, batch_size)
 
         return history

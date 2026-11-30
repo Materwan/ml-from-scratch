@@ -11,8 +11,6 @@ def load_config(config_file: str) -> Tuple[Model, int, int]:
 
     epoch = data.get("epoch")
     batch_size = data.get("batch_size")
-    seed = data.get("seed", 42)
-    np.random.seed(seed)
 
     if epoch is None:
         raise ValueError("Epoch not given in the config file.")
