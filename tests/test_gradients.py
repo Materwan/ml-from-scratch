@@ -61,16 +61,18 @@ def test_dW_matches_numerical_gradient(model):
     dW, _ = analytic_grads(model, X, Y)
     dW_num, _ = numerical_grads(model, X, Y)
     for i in range(model.nb_layers):
-        np.testing.assert_allclose(dW[i], dW_num[i], rtol=1e-4, atol=1e-6,
-                                   err_msg=f"dW of layer {i}")
+        np.testing.assert_allclose(
+            dW[i], dW_num[i], rtol=1e-4, atol=1e-6, err_msg=f"dW of layer {i}"
+        )
 
 
 def test_db_matches_numerical_gradient(model):
     _, db = analytic_grads(model, X, Y)
     _, db_num = numerical_grads(model, X, Y)
     for i in range(model.nb_layers):
-        np.testing.assert_allclose(db[i], db_num[i], rtol=1e-4, atol=1e-6,
-                                   err_msg=f"db of layer {i}")
+        np.testing.assert_allclose(
+            db[i], db_num[i], rtol=1e-4, atol=1e-6, err_msg=f"db of layer {i}"
+        )
 
 
 def test_backward_raises_on_shape_mismatch():
@@ -88,3 +90,24 @@ def test_backward_raises_when_hidden_activation_has_no_derivative():
     y_pred = model.forward(X)
     with pytest.raises(ValueError, match="derivate"):
         model.backward(y_pred, Y)
+
+
+def test_three_output_softmax_model_gradients_match_numerical():
+    # Softmax output with categorical cross-entropy: backward's ŷ - y shortcut applies.
+    np.random.seed(0)
+    model = Model(2, [(4, "relu"), (3, "softmax")], "categorical_logloss", 0.1)
+    Y3 = np.eye(3)[:, [0, 1, 2, 1]]  # one-hot labels, shape (3, 4)
+
+    y_pred = model.forward(X)
+    assert y_pred.shape == (3, 4)
+    np.testing.assert_allclose(y_pred.sum(axis=0), 1.0)
+
+    dW, db = model.backward(y_pred, Y3)
+    dW_num, db_num = numerical_grads(model, X, Y3)
+    for i in range(model.nb_layers):
+        np.testing.assert_allclose(
+            dW[i], dW_num[i], rtol=1e-4, atol=1e-6, err_msg=f"dW of layer {i}"
+        )
+        np.testing.assert_allclose(
+            db[i], db_num[i], rtol=1e-4, atol=1e-6, err_msg=f"db of layer {i}"
+        )

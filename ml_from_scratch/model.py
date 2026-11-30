@@ -20,12 +20,16 @@ def softmax(x: np.ndarray) -> np.ndarray:
     return e_x / e_x.sum(axis=0)
 
 
-def logloss(y_pred: np.ndarray, y_true: np.ndarray):
+def _check_same_shape(y_pred: np.ndarray, y_true: np.ndarray):
     if y_pred.shape != y_true.shape:
         raise ValueError(
             "Shape not equal: y_pred shape must be equal to y_true shape, "
             f"but got : y_pred shape : {y_pred.shape} != y_true shape : {y_true.shape}."
         )
+
+
+def logloss(y_pred: np.ndarray, y_true: np.ndarray):
+    _check_same_shape(y_pred, y_true)
 
     eps = 1e-7
     p = np.clip(y_pred, eps, 1 - eps)
@@ -34,9 +38,22 @@ def logloss(y_pred: np.ndarray, y_true: np.ndarray):
     return -(1 / m) * np.sum(y_true * np.log(p) + (1 - y_true) * np.log(1 - p))
 
 
+def categorical_logloss(y_pred: np.ndarray, y_true: np.ndarray):
+    _check_same_shape(y_pred, y_true)
+
+    eps = 1e-7
+    p = np.clip(y_pred, eps, 1 - eps)
+    m = y_true.shape[1]
+
+    return -(1 / m) * np.sum(y_true * np.log(p))
+
+
 ACTIVATIONS = {"relu": ReLu, "sigmoid": sigmoid, "softmax": softmax}
 ACTIVATION_DERIVATIVES = {"relu": dReLu}
-LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {"logloss": logloss}
+LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
+    "logloss": logloss,
+    "categorical_logloss": categorical_logloss,
+}
 
 
 class Model:
@@ -54,8 +71,23 @@ class Model:
             if ACTIVATIONS.get(layers[i][1]) is None:
                 raise ValueError(
                     f"The {i}th activation does not exist : "
-                    f'got "{layers[i][1]}", excpected in [{" ".join(ACTIVATIONS.keys())}]'
+                    f'got "{layers[i][1]}", excpected in '
+                    f'[{" ".join(ACTIVATIONS.keys())}]'
                 )
+        if layers[-1][1] == "relu":
+            raise ValueError(
+                "The model does not accept relu as activation of the last layer."
+            )
+        if layers[-1][1] == "softmax" and loss != "categorical_logloss":
+            raise ValueError(
+                "Activation 'softmax' for last layer "
+                "is only compatible with cross-entropy loss."
+            )
+        if layers[-1][1] == "sigmoid" and loss != "logloss":
+            raise ValueError(
+                "Activation 'sigmoid' for last layer "
+                "is only compatible with cross log loss."
+            )
 
         self.input_size = self.input_size = input_size
         self.nb_layers = len(layers)
@@ -78,10 +110,6 @@ class Model:
         self.outputs: List[np.ndarray] = [np.ndarray(0)] * self.nb_layers
         self.activations: List[np.ndarray] = [np.ndarray(0)] * self.nb_layers
         self.last_in: np.ndarray = np.ndarray(0)
-
-        self.relu = np.vectorize(ReLu, otypes=[float])
-        self.drelu = np.vectorize(dReLu, otypes=[float])
-        self.sigmoid = np.vectorize(sigmoid, otypes=[float])
 
         for i in range(1, len(layers)):
 

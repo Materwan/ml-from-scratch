@@ -19,9 +19,10 @@ Phase goal: a clean, tested v0.1 before 20 December 2026.
 - mean binary cross-entropy, with `eps = 1e-7` clipping to avoid `log(0)`;
 - full backpropagation: output `dZ = (ŷ - y) / m`, then layer by layer upwards;
 - SGD update of weights and biases;
-- XOR learned with 2 inputs, 3 hidden units and 1 output (the example config uses 16 hidden units).
+- XOR learned with 2 inputs, 3 hidden units and 1 output (the example config uses 16 hidden units);
+- categorical cross-entropy (`categorical_logloss`) for a softmax output: forward gives columns summing to 1, and `backward` matches finite differences of the loss on a 3-class model.
 
-Softmax exists as a function, but there is no backward path for it yet, and only ReLU has a hidden-layer derivative.
+Only ReLU has a hidden-layer derivative.
 
 ## Requirements and install
 
@@ -49,7 +50,7 @@ model:
       activation: sigmoid
 ```
 
-Accepted activations: `relu`, `sigmoid`, `softmax` (forward only, see above). Accepted loss: `logloss`.
+Accepted activations: `relu`, `sigmoid`, `softmax`. Hidden layers accept only `relu`; `softmax` is meant for a multi-class output layer. Accepted losses: `logloss` (binary cross-entropy, with `sigmoid`) and `categorical_logloss` (with `softmax`, one-hot labels).
 
 ## Run the demo
 
@@ -73,13 +74,13 @@ y = [[0, 1, 1, 0]]
 uv run pytest
 ```
 
-The suite (51 tests) covers:
+The suite (54 tests) covers:
 
 - `test_activations.py`: ReLU, its derivative, sigmoid and softmax, including the overflow case;
 - `test_model.py`: weight and bias shapes, YAML loading, single-layer forward pass, input and config validation;
 - `test_forward_update.py`: forward pass against a NumPy reference, and the SGD update;
-- `test_gradients.py`: `backward` against central finite differences for every parameter, for 1 to 4 layers, plus shape checks and error paths;
-- `test_loss.py`: binary cross-entropy values, batch mean, saturation and shape errors;
+- `test_gradients.py`: `backward` against central finite differences for every parameter, for 1 to 4 layers, plus shape checks and error paths, and a 3-output softmax model checked numerically with `categorical_logloss`;
+- `test_loss.py`: binary cross-entropy values, batch mean, saturation and shape errors; categorical cross-entropy value and shape error;
 - `test_train.py`: XOR is learned with the example config, and training lowers the loss.
 
 ## How it works
@@ -118,9 +119,9 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 
 ## Known limitations
 
-- The output layer is assumed to be sigmoid with binary cross-entropy: `backward` uses `ŷ - y` there without checking the activation. Other output activations would give wrong gradients silently.
+- The output layer is assumed to be sigmoid + `logloss`, or softmax + `categorical_logloss`: `backward` uses `ŷ - y` there without checking the activation or the loss. Any other pairing gives wrong gradients silently.
 - Hidden layers need a derivative in `ACTIVATION_DERIVATIVES`, so only ReLU works there today; `sigmoid` in a hidden layer raises an error in `backward`.
-- Sigmoid + binary cross-entropy only: no multi-class softmax, no regression.
+- No regression. Softmax models are trained by `train` only through the loss named in the config; no example config or demo uses softmax yet.
 - Full batch only: there is no shuffling and no mini-batch loop.
 - No weight saving, no validation split, no metrics file.
 - Batch size, epochs and seed are in code (`main.py`), not in the config.
@@ -128,7 +129,7 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 ## Next steps
 
 - [ ] `train.py` driven by the config file (batch, epochs, seed) with metrics logged to CSV;
-- [ ] softmax + cross-entropy with its backward path, mini-batches with shuffling;
+- [ ] a multi-class example config (softmax + `categorical_logloss`) trained by `train`; mini-batches with shuffling;
 - [ ] comparison with an equivalent PyTorch implementation (same init, same seed);
 - [ ] MNIST with a dense network from scratch, with a target accuracy written down before the run;
 - [ ] `v0.1` tag.
