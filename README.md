@@ -74,14 +74,14 @@ y = [[0, 1, 1, 0]]
 uv run pytest
 ```
 
-The suite (54 tests) covers:
+The suite (62 tests) covers:
 
 - `test_activations.py`: ReLU, its derivative, sigmoid and softmax, including the overflow case;
-- `test_model.py`: weight and bias shapes, YAML loading, single-layer forward pass, input and config validation;
+- `test_model.py`: weight and bias shapes, YAML loading (binary and categorical configs), single-layer and softmax forward passes, input and config validation, including the loss/activation pairing rules (no relu output, softmax only with `categorical_logloss`, sigmoid only with `logloss`);
 - `test_forward_update.py`: forward pass against a NumPy reference, and the SGD update;
-- `test_gradients.py`: `backward` against central finite differences for every parameter, for 1 to 4 layers, plus shape checks and error paths, and a 3-output softmax model checked numerically with `categorical_logloss`;
-- `test_loss.py`: binary cross-entropy values, batch mean, saturation and shape errors; categorical cross-entropy value and shape error;
-- `test_train.py`: XOR is learned with the example config, and training lowers the loss.
+- `test_gradients.py`: `backward` against central finite differences for every parameter, for 1 to 4 layers, plus shape checks and error paths (including softmax in a hidden layer), and a 3-output softmax model checked numerically with `categorical_logloss`;
+- `test_loss.py`: binary cross-entropy values, batch mean, saturation and shape errors; categorical cross-entropy value, saturation and shape error;
+- `test_train.py`: XOR is learned with the example config, training lowers the loss, and a 3-class softmax model learns three clusters.
 
 ## How it works
 

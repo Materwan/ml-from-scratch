@@ -7,3 +7,6 @@ model:
       activation: relu
     - size: 1
       activation: sigmoid
+epoch: 500
+batch_size: 4
+seed: 42

@@ -30,9 +30,9 @@ def numerical_grads(model, X, Y):
             for idx in np.ndindex(layer.shape):
                 orig = layer[idx]
                 layer[idx] = orig + H
-                loss_plus = model.calc_loss(model.forward(X), Y)
+                loss_plus = model._calc_loss(model._forward(X), Y)
                 layer[idx] = orig - H
-                loss_minus = model.calc_loss(model.forward(X), Y)
+                loss_minus = model._calc_loss(model._forward(X), Y)
                 layer[idx] = orig
                 grad[idx] = (loss_plus - loss_minus) / (2 * H)
             out.append(grad)
@@ -40,8 +40,8 @@ def numerical_grads(model, X, Y):
 
 
 def analytic_grads(model, X, Y):
-    y_pred = model.forward(X)
-    return model.backward(y_pred, Y)
+    y_pred = model._forward(X)
+    return model._backward(y_pred, Y)
 
 
 @pytest.fixture(params=ARCHITECTURES, ids=lambda a: "-".join(map(str, a)))
@@ -78,18 +78,18 @@ def test_db_matches_numerical_gradient(model):
 def test_backward_raises_on_shape_mismatch():
     np.random.seed(0)
     model = make_model([3, 1])
-    y_pred = model.forward(X)
+    y_pred = model._forward(X)
     with pytest.raises(ValueError):
-        model.backward(y_pred, Y[:, :2])
+        model._backward(y_pred, Y[:, :2])
 
 
 def test_backward_raises_when_hidden_activation_has_no_derivative():
     # Sigmoid is only supported in the output layer: it has no hidden-layer derivative here.
     np.random.seed(0)
     model = Model(2, [(3, "sigmoid"), (1, "sigmoid")], "logloss", 0.1)
-    y_pred = model.forward(X)
+    y_pred = model._forward(X)
     with pytest.raises(ValueError, match="derivate"):
-        model.backward(y_pred, Y)
+        model._backward(y_pred, Y)
 
 
 def test_three_output_softmax_model_gradients_match_numerical():
@@ -98,11 +98,11 @@ def test_three_output_softmax_model_gradients_match_numerical():
     model = Model(2, [(4, "relu"), (3, "softmax")], "categorical_logloss", 0.1)
     Y3 = np.eye(3)[:, [0, 1, 2, 1]]  # one-hot labels, shape (3, 4)
 
-    y_pred = model.forward(X)
+    y_pred = model._forward(X)
     assert y_pred.shape == (3, 4)
     np.testing.assert_allclose(y_pred.sum(axis=0), 1.0)
 
-    dW, db = model.backward(y_pred, Y3)
+    dW, db = model._backward(y_pred, Y3)
     dW_num, db_num = numerical_grads(model, X, Y3)
     for i in range(model.nb_layers):
         np.testing.assert_allclose(
@@ -111,3 +111,13 @@ def test_three_output_softmax_model_gradients_match_numerical():
         np.testing.assert_allclose(
             db[i], db_num[i], rtol=1e-4, atol=1e-6, err_msg=f"db of layer {i}"
         )
+
+
+def test_backward_raises_when_hidden_softmax_has_no_derivative():
+    # Softmax is only supported as the output layer, like sigmoid.
+    np.random.seed(0)
+    model = Model(2, [(3, "softmax"), (3, "softmax")], "categorical_logloss", 0.1)
+    Y3 = np.eye(3)[:, [0, 1, 2, 1]]
+    y_pred = model._forward(X)
+    with pytest.raises(ValueError, match="derivate"):
+        model._backward(y_pred, Y3)

@@ -28,7 +28,7 @@ def test_forward_matches_reference(arch):
     np.random.seed(1)
     model = make_model(arch)
     expected = reference_forward(model.weights, model.bias, X)
-    np.testing.assert_allclose(model.forward(X), expected, rtol=1e-10)
+    np.testing.assert_allclose(model._forward(X), expected, rtol=1e-10)
 
 
 def test_update_applies_gradient_descent_step():
@@ -39,7 +39,7 @@ def test_update_applies_gradient_descent_step():
     dW = [np.full_like(W, 2.0) for W in model.weights]
     db = [np.full_like(b, 4.0) for b in model.bias]
 
-    model.update(dW, db)
+    model._update(dW, db)
 
     for i in range(model.nb_layers):
         np.testing.assert_allclose(model.weights[i], W_before[i] - 0.5 * 2.0)
@@ -52,7 +52,7 @@ def test_update_with_zero_gradient_changes_nothing():
     W_before = [W.copy() for W in model.weights]
     zeros_dW = [np.zeros_like(W) for W in model.weights]
     zeros_db = [np.zeros_like(b) for b in model.bias]
-    model.update(zeros_dW, zeros_db)
+    model._update(zeros_dW, zeros_db)
     for i in range(model.nb_layers):
         np.testing.assert_array_equal(model.weights[i], W_before[i])
 
@@ -63,6 +63,6 @@ def test_update_with_zero_learning_rate_changes_nothing():
     W_before = [W.copy() for W in model.weights]
     dW = [np.ones_like(W) for W in model.weights]
     db = [np.ones_like(b) for b in model.bias]
-    model.update(dW, db)
+    model._update(dW, db)
     for i in range(model.nb_layers):
         np.testing.assert_array_equal(model.weights[i], W_before[i])

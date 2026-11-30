@@ -1,6 +1,12 @@
 import numpy as np
+import os
+import csv
 import yaml
-from typing import List, Tuple, Dict, Callable
+import datetime
+from typing import List, Tuple, Dict, Callable, Optional, Any
+from tqdm import trange
+
+RUNS_DIR = "runs/"
 
 
 def ReLu(x: np.ndarray) -> np.ndarray:
@@ -54,6 +60,32 @@ LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
     "logloss": logloss,
     "categorical_logloss": categorical_logloss,
 }
+
+
+def log_run(history: Dict[str, List[Any]], epoch: int):
+
+    if not os.path.isdir(RUNS_DIR):
+        os.mkdir(RUNS_DIR)
+
+    timestamp = datetime.datetime.now().strftime("%Y-%m-%dT%H.%M.%SZ")
+    filename = timestamp + ".csv"
+
+    run_path = os.path.join(RUNS_DIR, filename)
+
+    try:
+        values = zip(list(range(1, epoch + 1)), *history.values())
+
+        with open(run_path, "w") as file:
+            writer = csv.writer(file, lineterminator="\n")
+
+            writer.writerow(["epoch"] + list(history.keys()))
+
+            writer.writerows(values)
+
+        print(f"Log write at {run_path}")
+    except Exception:
+        if os.path.exists(run_path):
+            os.remove(run_path)
 
 
 class Model:
@@ -141,7 +173,7 @@ class Model:
             input_size=input_size, layers=layers, loss=loss, learning_rate=learning_rate
         )
 
-    def forward(self, X: np.ndarray) -> np.ndarray:
+    def _forward(self, X: np.ndarray) -> np.ndarray:
         if X.shape[0] != self.input_size:
             raise ValueError(
                 f"Bad input : expected shape : ({self.input_size}, None), got {X.shape}."
@@ -156,10 +188,10 @@ class Model:
 
         return a
 
-    def calc_loss(self, y_pred: np.ndarray, y_true: np.ndarray):
+    def _calc_loss(self, y_pred: np.ndarray, y_true: np.ndarray):
         return self.loss(y_pred, y_true)
 
-    def backward(
+    def _backward(
         self, y_pred: np.ndarray, y_true: np.ndarray
     ) -> Tuple[List[np.ndarray], List[np.ndarray]]:
         if y_pred.shape != y_true.shape:
@@ -193,9 +225,49 @@ class Model:
 
         return dW, db
 
-    def update(self, dW: List[np.ndarray], db: List[np.ndarray]):
+    def _update(self, dW: List[np.ndarray], db: List[np.ndarray]):
 
         for i in range(self.nb_layers):
 
             self.weights[i] = self.weights[i] - dW[i] * self.lr
             self.bias[i] = self.bias[i] - db[i] * self.lr
+
+    def train(
+        self, X: np.ndarray, y: np.ndarray, epoch: int, batch_size: Optional[int] = None
+    ) -> Dict[str, List[Any]]:
+
+        batch: List[Tuple[np.ndarray, np.ndarray]]
+
+        losses: List[float] = []
+        history: Dict[str, List[Any]] = {"loss": losses}
+
+        if batch_size:
+            nb_sample = X.shape[-1]
+            batch = list(
+                zip(
+                    np.array_split(X, nb_sample // batch_size),
+                    np.array_split(y, nb_sample // batch_size),
+                )
+            )
+
+        else:
+            batch = [(X, y)]
+
+        tr = trange(epoch)
+        for i in tr:
+
+            for _X, _y in batch:
+
+                y_pred = self._forward(_X)
+                loss = self._calc_loss(y_pred=y_pred, y_true=_y)
+                dW, db = self._backward(y_pred=y_pred, y_true=_y)
+                self._update(dW, db)
+
+                losses.append(loss)
+
+                tr.set_description("Epoch %i" % (i + 1))
+                tr.set_postfix(loss=loss)
+
+        log_run(history, epoch)
+
+        return history
