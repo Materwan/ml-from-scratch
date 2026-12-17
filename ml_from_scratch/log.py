@@ -1,7 +1,8 @@
-import datetime, os, csv
+import datetime, os, csv, platform, sys, subprocess
 from typing import Tuple, List, Dict, Any
+from pathlib import Path
 
-RUNS_DIR = "runs/"
+RUNS_DIR = Path("runs/")
 ORDER = [
     "epoch",
     "train_loss",
@@ -22,29 +23,52 @@ def now(include_ms: bool = False) -> str:
     return datetime.datetime.now().strftime("%Y-%m-%dT%H.%M.%SZ")
 
 
+def provenance() -> Dict[str, str]:
+    try:
+        sha = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], text=True
+        ).strip()
+        dirty = subprocess.run(["git", "diff", "--quiet"]).returncode != 0
+    except Exception:
+        sha, dirty = None, None
+    return {
+        "python": sys.version.split()[0],
+        "os": platform.platform(),
+        "numpy": __import__("numpy").__version__,
+        "commit": sha,
+        "dirty": dirty,
+    }
+
+
 def _find_dir_name(name: str, suffixe: int) -> str:
 
-    if os.path.isdir(name + str(suffixe)):
+    if os.path.isdir(RUNS_DIR / (name + str(suffixe))):
         return _find_dir_name(name, suffixe + 1)
 
     return name + str(suffixe)
 
 
-def init_log() -> Tuple[str, str, str]:
+def init_log() -> Path:
 
     timestamp = now()
 
-    run_dir = os.path.join(RUNS_DIR, timestamp)
+    run_dir = RUNS_DIR / timestamp
 
-    if os.path.isdir(run_dir):
-        run_dir = _find_dir_name(run_dir, 1)
+    if (RUNS_DIR / timestamp).is_dir():
+        run_dir = RUNS_DIR / _find_dir_name(timestamp, 1)
 
-    run_history = os.path.join(run_dir, "history.csv")
-    run_config = os.path.join(run_dir, "config.yaml")
+    run_env = run_dir / "env.txt"
 
     os.makedirs(run_dir)
 
-    return run_dir, run_history, run_config
+    env = provenance()
+
+    state = "dirty" if env["dirty"] else "clean"
+    with open(run_env, "w") as file:
+        file.write(f"Python {env['python']} | numpy {env['numpy']} | {env['os']}\n")
+        file.write(f"commit {env['commit']} ({state})")
+
+    return run_dir
 
 
 def write_head(writer: csv.DictWriter, headers: List[str]):

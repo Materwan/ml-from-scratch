@@ -2,9 +2,7 @@
 
 import csv
 import io
-import os
 import re
-from pathlib import Path
 
 from ml_from_scratch import log
 
@@ -25,20 +23,29 @@ def test_now_with_ms_has_microseconds():
 
 
 def test_init_log_creates_run_dir_under_runs():
-    run_dir, history, config = log.init_log()
+    run_dir = log.init_log()
 
-    assert Path(run_dir).is_dir()
-    assert Path(run_dir).parent == Path(log.RUNS_DIR)
-    assert history == os.path.join(run_dir, "history.csv")
-    assert config == os.path.join(run_dir, "config.yaml")
+    assert run_dir.is_dir()
+    assert run_dir.parent == log.RUNS_DIR
 
 
-def test_init_log_twice_in_the_same_second_does_not_crash(monkeypatch):
-    # The run dir name only has second resolution: two runs started in the same
-    # second collide on os.mkdir.
+def test_init_log_writes_env_txt():
+    run_dir = log.init_log()
+
+    lines = (run_dir / "env.txt").read_text().splitlines()
+    assert lines[0].startswith("Python ")
+    assert lines[1].startswith("commit ")
+
+
+def test_init_log_twice_in_the_same_second_uses_two_dirs(monkeypatch):
+    # The run dir name only has second resolution: a second run in the same
+    # second must get its own directory.
     monkeypatch.setattr(log, "now", lambda include_ms=False: "fixed")
-    log.init_log()
-    log.init_log()
+    first = log.init_log()
+    second = log.init_log()
+
+    assert first != second
+    assert first.is_dir() and second.is_dir()
 
 
 def test_write_head_keeps_the_log_order():

@@ -1,5 +1,6 @@
 import numpy as np
 import sys, shutil
+from pathlib import Path
 from .model import Model
 from .config import load_config, copy_config
 from .log import init_log
@@ -19,11 +20,11 @@ def main() -> None:
 
     model, train_ds, test_ds, epoch = load_config(config_file)
 
-    run_dir, run_history, run_config = init_log()
-    copy_config(config_file, run_config)
+    run_dir = init_log()
+    copy_config(config_file, run_dir / "config.yaml")
 
     try:
-        model.train(train_ds, test_ds, epoch, run_history)
+        model.train(train_ds, test_ds, epoch, run_dir)
     except Exception as e:
         shutil.rmtree(run_dir)
         raise e

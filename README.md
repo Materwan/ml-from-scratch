@@ -22,7 +22,8 @@ Phase goal: a clean, tested v0.1 before 20 December 2026.
 - optional validation split: the last `val_split` fraction of the samples is evaluated after each epoch, without updating the weights;
 - datasets: `xor` (built in) and `npz` (a file with arrays `X` and `y`);
 - config validation: missing keys, unexpected keys and wrong types are reported with their path;
-- per-run log: `runs/<timestamp>/config.yaml` (a copy of the config) and `history.csv` (one row per epoch);
+- per-run directory `runs/<timestamp>/`: a copy of the config, the environment and git commit (`env.txt`), `history.csv` (one row per epoch) and checkpoints (`best.npz`, `last.npz`);
+- `load_checkpoint` rebuilds a model from a run directory, with the weights of a saved checkpoint;
 - XOR learned with the example config (2 inputs, 16 ReLU hidden units, 1 sigmoid output);
 - a 3-class softmax model learns three clusters in the tests, and `backward` matches finite differences of the loss.
 
@@ -91,7 +92,30 @@ uv run python -m ml_from_scratch.main my_config.yaml
 Without argument, `main` loads `./example.yaml`. It trains for `epochs` epochs, shows the loss in a progress bar and prints the run directory. Each run creates `runs/<timestamp>/` with:
 
 - `config.yaml`: a copy of the config used;
-- `history.csv`: one row per epoch, with the columns `epoch`, `train_loss`, `lr`, `train_s`, `total_s`, `finished_at`, plus `test_loss` and `test_s` when `val_split` is not 0.
+- `env.txt`: Python, numpy and OS versions, and the git commit (marked `dirty` if there are uncommitted changes);
+- `history.csv`: one row per epoch, with the columns `epoch`, `train_loss`, `lr`, `train_s`, `total_s`, `finished_at`, plus `test_loss` and `test_s` when `val_split` is not 0;
+- `best.npz` and `last.npz`: the checkpoints described below.
+
+If `epochs` is 0, no checkpoint is written.
+
+## Checkpoints
+
+Two files hold the weights, as NumPy archives with the arrays `W0`, `b0`, `W1`, `b1`, ... and the metadata `epoch`, `train_loss` (and `test_loss` when there is a validation set):
+
+- `best.npz`: the epoch with the lowest validation loss, or the lowest training loss when `val_split` is 0;
+- `last.npz`: the weights after the final epoch.
+
+Epochs are numbered from 1, as in `history.csv`. To rebuild a model from a run:
+
+```python
+from pathlib import Path
+from ml_from_scratch.model import load_checkpoint
+
+model, epoch, loss = load_checkpoint(Path("runs/<timestamp>"))              # best.npz
+model, epoch, loss = load_checkpoint(Path("runs/<timestamp>"), "last.npz")  # final weights
+```
+
+`load_checkpoint` reads `config.yaml` from the run directory to rebuild the architecture, then replaces the weights.
 
 If training raises an exception, the run directory is removed.
 
@@ -101,7 +125,7 @@ If training raises an exception, the run directory is removed.
 uv run pytest
 ```
 
-The suite (101 tests) covers:
+The suite (109 tests) covers:
 
 - `test_activations.py`: ReLU, its derivative, sigmoid and softmax, including the overflow case;
 - `test_model.py`: weight and bias shapes, building a model from a config, the seed, single-layer and softmax forward passes, evaluation leaving the weights unchanged, input and config validation, including the loss/activation pairing rules;
@@ -110,9 +134,9 @@ The suite (101 tests) covers:
 - `test_loss.py`: binary cross-entropy values, batch mean, saturation and shape errors; categorical cross-entropy value, saturation and shape error;
 - `test_config.py`: `check_config` (types, optional `path`, unexpected keys, missing `seed`), `load_config` (returns model, train and test datasets, epochs), `copy_config`;
 - `test_dataset.py`: the validation split, mini-batching, `load_data` for `xor` and `npz`, and its input checks;
-- `test_log.py`: timestamps, run directory names and CSV column order;
-- `test_train.py`: XOR is learned with the example config, training lowers the loss (full batch and mini-batch), the history CSV columns, the test loss column, the logged epoch loss is the mean over the samples, and a 3-class softmax model learns three clusters;
-- `test_main.py`: `main` writes the run directory, rejects two arguments, and removes the run directory when training fails.
+- `test_log.py`: timestamps, run directory names (two runs in the same second get two directories), `env.txt`, and CSV column order;
+- `test_train.py`: XOR is learned with the example config, training lowers the loss (full batch and mini-batch), the history CSV columns, the test loss column, the logged epoch loss is the mean over the samples, the checkpoints (`last.npz` holds the final weights, `best.npz` the best epoch, and a stored test loss of 0.0 is read as 0.0), and a 3-class softmax model learns three clusters;
+- `test_main.py`: `main` writes the run directory with its checkpoints, rejects two arguments, and removes the run directory when training fails.
 
 `conftest.py` runs every test in a temporary directory, so the `runs/` logs stay out of the repo.
 
@@ -144,10 +168,10 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 
 | File | Role |
 |---|---|
-| `ml_from_scratch/model.py` | `Model`: validation, initialisation, `from_conf`, `forward`, `calc_loss`, `backward`, `update`, `train` (epoch loop with validation and a tqdm progress bar); activation and loss tables |
+| `ml_from_scratch/model.py` | `Model`: validation, initialisation, `from_conf`, `forward`, `calc_loss`, `backward`, `update`, `train` (epoch loop with validation, checkpoints and a tqdm progress bar), `load_checkpoint`; activation and loss tables |
 | `ml_from_scratch/config.py` | `check_config`, `load_config` (model, train and test datasets, epochs), `copy_config`: YAML reading and structure validation |
 | `ml_from_scratch/dataset.py` | `load_data`, the `xor` and `npz` sources, validation split and mini-batching |
-| `ml_from_scratch/log.py` | run directory creation and CSV helpers |
+| `ml_from_scratch/log.py` | run directory creation, `env.txt` (environment and git commit), CSV helpers |
 | `ml_from_scratch/main.py` | entry point: loads the config, creates the run, trains |
 | `example.yaml` | example config: model and XOR data |
 | `tests/` | pytest suite (see above), with `conftest.py` |

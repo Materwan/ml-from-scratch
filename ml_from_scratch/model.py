@@ -1,5 +1,6 @@
 import numpy as np
-import csv, yaml, time
+import csv, yaml, time, os
+from pathlib import Path
 from .dataset import Dataset
 from .log import write_head, write_line, now
 from typing import List, Tuple, Dict, Callable, Optional, Any
@@ -236,13 +237,32 @@ class Model:
 
         return weighted_loss / samples
 
+    def params(self) -> Dict[str, np.ndarray]:
+        res = {}
+        for i in range(self.nb_layers):
+            res[f"W{i}"] = self.weights[i]
+            res[f"b{i}"] = self.bias[i]
+        return res
+
+    def _save_checkpoint(self, path: str, **meta):
+        tmp = str(path) + ".tmp.npz"
+        np.savez(tmp, **meta, **self.params())
+        os.replace(tmp, path)
+
     def train(
-        self, train_ds: Dataset, test_ds: Dataset, epochs: int, run_log_path: str
+        self,
+        train_ds: Dataset,
+        test_ds: Dataset,
+        epochs: int,
+        run_dir: Path,
     ):
         if len(train_ds) == 0:
             raise ValueError("Train dataset is empty.")
 
-        with open(run_log_path, "w") as file:
+        best = float("inf")
+        last: Dict[str, Any] = {}
+
+        with open(run_dir / "history.csv", "w") as file:
             writer = csv.writer(file, lineterminator="\n")
             headers = ["epoch", "train_loss", "lr", "train_s", "total_s", "finished_at"]
             if test_ds:
@@ -265,6 +285,7 @@ class Model:
                     "total_s": time.time() - start_total,
                     "finished_at": now(True),
                 }
+                last = {"epoch": epoch + 1, "train_loss": train_loss}
 
                 if test_ds:
                     start = time.time()
@@ -272,6 +293,14 @@ class Model:
                     test_s = time.time() - start
 
                     metrics.update({"test_loss": test_loss, "test_s": test_s})
+                    last["test_loss"] = test_loss
+                    score = test_loss
+                else:
+                    score = train_loss
+
+                if score < best - 1e-6:
+                    best = score
+                    self._save_checkpoint(run_dir / "best.npz", **last)
 
                 write_line(writer, metrics)
 
@@ -280,3 +309,23 @@ class Model:
                     tr.set_postfix(loss=train_loss, test_loss=test_loss)
                 else:
                     tr.set_postfix(loss=train_loss)
+
+        if last:
+            self._save_checkpoint(run_dir / "last.npz", **last)
+
+
+def load_checkpoint(run_dir: Path, name: str = "best.npz") -> Tuple[Model, int, float]:
+    with open(run_dir / "config.yaml") as file:
+        cfg = yaml.safe_load(file)
+    model = Model.from_conf(cfg["model"])
+
+    with np.load(run_dir / name) as ckpt:
+        epoch = int(ckpt["epoch"])
+        key = "test_loss" if "test_loss" in ckpt.files else "train_loss"
+        loss = float(ckpt[key])
+
+        for layer in range(model.nb_layers):
+            model.weights[layer] = ckpt[f"W{layer}"]
+            model.bias[layer] = ckpt[f"b{layer}"]
+
+    return model, epoch, loss

@@ -21,6 +21,8 @@ def test_main_writes_history_and_config_copy_to_a_run_dir(tmp_path, monkeypatch)
     (run_dir,) = Path("runs").iterdir()
     assert (run_dir / "history.csv").exists()
     assert (run_dir / "config.yaml").exists()
+    assert (run_dir / "best.npz").exists()
+    assert (run_dir / "last.npz").exists()
 
 
 def test_main_rejects_more_than_one_argument(monkeypatch):
