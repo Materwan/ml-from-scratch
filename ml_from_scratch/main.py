@@ -1,12 +1,13 @@
 import numpy as np
-import sys
+import sys, shutil
 from .model import Model
-from .config import load_config
+from .config import load_config, copy_config
+from .log import init_log
 
 
 def main() -> None:
     if len(sys.argv) > 2:
-        return ValueError(
+        raise ValueError(
             f"Excpected at most one argument, got {len(sys.argv)-1}\n"
             "Usage : uv run python -m ml_from_scratch.main <config_file.yaml> | nothing."
         )
@@ -16,12 +17,18 @@ def main() -> None:
     else:
         config_file = sys.argv[1]
 
-    model, epoch, batch_size = load_config(config_file)
+    model, train_ds, test_ds, epoch = load_config(config_file)
 
-    X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]])
-    y = np.array([[0, 1, 1, 0]])
+    run_dir, run_history, run_config = init_log()
+    copy_config(config_file, run_config)
 
-    _ = model.train(X, y, epoch, batch_size)
+    try:
+        model.train(train_ds, test_ds, epoch, run_history)
+    except Exception as e:
+        shutil.rmtree(run_dir)
+        raise e
+
+    print(f"Log write at {run_dir}")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,6 @@
+epochs: 500
 model:
+  seed: 42
   input_size: 2
   loss: logloss
   learning_rate: 1
@@ -7,6 +9,7 @@ model:
       activation: relu
     - size: 1
       activation: sigmoid
-epoch: 500
-batch_size: 4
-seed: 42
+data:
+  name: xor
+  batch_size: 4
+  val_split: 0

@@ -1,14 +1,22 @@
-"""Tests for Model construction, YAML loading and the forward pass shapes."""
+"""Tests for Model construction, config loading and the forward pass shapes."""
 
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from ml_from_scratch.config import check_config, load_config
 from ml_from_scratch.model import Model
 
 EXAMPLE_YAML = str(Path(__file__).resolve().parents[1] / "example.yaml")
 X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]], dtype=float)
+CATEGORICAL_MODEL = {
+    "input_size": 2,
+    "loss": "categorical_logloss",
+    "learning_rate": 0.5,
+    "seed": 1,
+    "layers": [{"size": 4, "activation": "relu"}, {"size": 3, "activation": "softmax"}],
+}
 
 
 def test_weight_and_bias_shapes_follow_layer_sizes():
@@ -18,13 +26,18 @@ def test_weight_and_bias_shapes_follow_layer_sizes():
     assert model.activation_fn == ["relu", "sigmoid"]
 
 
-def test_from_yaml_reads_example_config():
-    model = Model.from_yaml(EXAMPLE_YAML)
+def test_load_config_builds_model_from_example():
+    model, _, _, _ = load_config(EXAMPLE_YAML)
     assert model.input_size == 2
     assert model.nb_layers == 2
     assert model.lr == 1
     assert model.activation_fn == ["relu", "sigmoid"]
     assert model.weights[0].shape == (16, 2)
+
+
+def test_from_conf_uses_the_seed_it_is_given():
+    model = Model.from_conf(CATEGORICAL_MODEL)
+    assert model.seed == 1
 
 
 def test_forward_output_shape_for_single_layer_model():
@@ -84,20 +97,8 @@ def test_softmax_forward_gives_one_column_per_example_summing_to_one():
     np.testing.assert_allclose(y.sum(axis=0), 1.0)
 
 
-def test_from_yaml_reads_categorical_config(tmp_path):
-    config = tmp_path / "multiclass.yaml"
-    config.write_text(
-        "model:\n"
-        "  input_size: 2\n"
-        "  loss: categorical_logloss\n"
-        "  learning_rate: 0.5\n"
-        "  layers:\n"
-        "    - size: 4\n"
-        "      activation: relu\n"
-        "    - size: 3\n"
-        "      activation: softmax\n"
-    )
-    model = Model.from_yaml(str(config))
+def test_from_conf_reads_categorical_config():
+    model = Model.from_conf(CATEGORICAL_MODEL)
     assert model.loss.__name__ == "categorical_logloss"
     assert model.activation_fn == ["relu", "softmax"]
     assert model.lr == 0.5

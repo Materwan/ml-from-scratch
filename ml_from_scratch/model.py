@@ -1,12 +1,9 @@
 import numpy as np
-import os
-import csv
-import yaml
-import datetime
+import csv, yaml, time
+from .dataset import Dataset
+from .log import write_head, write_line, now
 from typing import List, Tuple, Dict, Callable, Optional, Any
 from tqdm import trange
-
-RUNS_DIR = "runs/"
 
 
 def ReLu(x: np.ndarray) -> np.ndarray:
@@ -60,12 +57,6 @@ LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
     "logloss": logloss,
     "categorical_logloss": categorical_logloss,
 }
-
-
-def chunk_by_size(arr: np.ndarray, n: int, axis: int = -1) -> List[np.ndarray]:
-    size = arr.shape[axis]
-    indices = list(range(n, size, n))
-    return np.split(arr, indices, axis=axis)
 
 
 class Model:
@@ -144,19 +135,15 @@ class Model:
             self.activation_fn.append(layers[i][1])
 
     @staticmethod
-    def from_yaml(file_path: str) -> Model:
+    def from_conf(data: Dict) -> Model:
 
-        with open(file_path, "r") as file:
-            data = yaml.load(file, Loader=yaml.FullLoader)
-
-        model = data["model"]
-        input_size = model["input_size"]
-        loss = model["loss"]
-        learning_rate = model["learning_rate"]
-        seed = data.get("seed")
+        input_size = data["input_size"]
+        loss = data["loss"]
+        learning_rate = data["learning_rate"]
+        seed = data["seed"]
         layers = []
 
-        for layer in model["layers"]:
+        for layer in data["layers"]:
             layers.append((layer["size"], layer["activation"]))
 
         return Model(
@@ -226,95 +213,59 @@ class Model:
             self.weights[i] = self.weights[i] - dW[i] * self.lr
             self.bias[i] = self.bias[i] - db[i] * self.lr
 
-    def log_run(self, history: Dict[str, List[Any]], epoch: int, batch_size: int):
+    def _run_epoch(self, ds: Dataset) -> float:
+        loss = 0.0
 
-        if not os.path.isdir(RUNS_DIR):
-            os.mkdir(RUNS_DIR)
+        for _X, _y in ds:
 
-        timestamp = datetime.datetime.now().strftime("%Y-%m-%dT%H.%M.%SZ")
+            y_pred = self._forward(_X)
+            loss += self._calc_loss(y_pred=y_pred, y_true=_y)
+            dW, db = self._backward(y_pred=y_pred, y_true=_y)
+            self._update(dW, db)
 
-        run_dir = os.path.join(RUNS_DIR, timestamp)
-        run_history = os.path.join(run_dir, "history.csv")
-        run_config = os.path.join(run_dir, "config.yaml")
-
-        os.mkdir(run_dir)
-
-        try:
-            run_data: Dict[str, Any] = {
-                "model": {
-                    "input_size": self.input_size,
-                    "loss": self.loss_name,
-                    "learning_rate": self.lr,
-                    "layers": [
-                        {"size": layer[0], "activation": layer[1]}
-                        for layer in self.layers
-                    ],
-                },
-                "epoch": epoch,
-                "batch_size": batch_size,
-            }
-            if self.seed is not None:
-                run_data["seed"] = self.seed
-
-            with open(run_config, "w") as file:
-                yaml.dump(run_data, file)
-
-            values = zip(list(range(1, epoch + 1)), *history.values())
-
-            with open(run_history, "w") as file:
-                writer = csv.writer(file, lineterminator="\n")
-
-                writer.writerow(["epoch"] + list(history.keys()))
-
-                writer.writerows(values)
-
-            print(f"Log write at {run_dir}")
-        except Exception:
-            if os.path.exists(run_dir):
-                os.rmdir(run_dir)
+        return loss / len(ds)
 
     def train(
-        self,
-        X: np.ndarray,
-        y: np.ndarray,
-        epoch: int,
-        batch_size: Optional[int] = None,
-    ) -> Dict[str, List[Any]]:
+        self, train_ds: Dataset, test_ds: Dataset, epochs: int, run_log_path: str
+    ):
+        if len(train_ds) == 0:
+            raise ValueError("Train dataset is empty.")
 
-        batch: List[Tuple[np.ndarray, np.ndarray]]
+        with open(run_log_path, "w") as file:
+            writer = csv.writer(file, lineterminator="\n")
+            headers = ["epoch", "train_loss", "lr", "train_s", "total_s", "finished_at"]
+            if test_ds:
+                headers += ["test_loss", "test_s"]
+            write_head(writer, headers)
 
-        losses: List[float] = []
-        history: Dict[str, List[Any]] = {"loss": losses}
+            tr = trange(epochs)
+            start_total = time.time()
+            for epoch in tr:
 
-        if batch_size:
-            batch = list(
-                zip(
-                    chunk_by_size(X, batch_size),
-                    chunk_by_size(y, batch_size),
-                )
-            )
+                start = time.time()
+                train_loss = self._run_epoch(train_ds)
+                train_s = time.time() - start
 
-        else:
-            batch_size = X.shape[-1]
-            batch = [(X, y)]
+                metrics = {
+                    "epoch": epoch + 1,
+                    "train_loss": train_loss,
+                    "lr": self.lr,
+                    "train_s": train_s,
+                    "total_s": time.time() - start_total,
+                    "finished_at": now(True),
+                }
 
-        tr = trange(epoch)
-        for i in tr:
+                if test_ds:
+                    start = time.time()
+                    test_loss = self._run_epoch(test_ds)
+                    test_s = time.time() - start
 
-            loss: float = 0.0
+                    metrics.update({"test_loss": test_loss, "test_s": test_s})
 
-            for _X, _y in batch:
+                write_line(writer, metrics)
 
-                y_pred = self._forward(_X)
-                loss += self._calc_loss(y_pred=y_pred, y_true=_y)
-                dW, db = self._backward(y_pred=y_pred, y_true=_y)
-                self._update(dW, db)
-
-            losses.append(loss)
-
-            tr.set_description("Epoch %i" % (i + 1))
-            tr.set_postfix(loss=loss)
-
-        self.log_run(history, epoch, batch_size)
-
-        return history
+                tr.set_description("Epoch %i" % (epoch + 1))
+                if test_ds:
+                    tr.set_postfix(loss=train_loss, test_loss=test_loss)
+                else:
+                    tr.set_postfix(loss=train_loss)
