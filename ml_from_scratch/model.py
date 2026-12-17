@@ -67,7 +67,7 @@ class Model:
         layers: List[Tuple[int, str]],
         loss: str,
         learning_rate: float,
-        seed: Optional[int] = None,
+        seed: int,
     ):
         if any([type(layers[i][0]) != int for i in range(len(layers))]):
             raise ValueError("Layer sizes must be int.")
@@ -93,10 +93,7 @@ class Model:
                 "is only compatible with cross log loss."
             )
 
-        if seed is not None:
-            self.seed = seed
-        else:
-            self.seed = 42
+        self.seed = seed
         np.random.seed(self.seed)
 
         self.input_size = input_size
@@ -114,9 +111,7 @@ class Model:
         self.weights: List[np.ndarray] = [
             np.random.randn(layers[0][0], input_size) * np.sqrt(2 / input_size)
         ]
-        self.bias: List[np.ndarray] = [
-            np.random.randn(layers[0][0], 1) * np.sqrt(2 / input_size)
-        ]
+        self.bias: List[np.ndarray] = [np.zeros(shape=(layers[0][0], 1))]
         self.activation_fn: List[str] = [layers[0][1]]
 
         self.outputs: List[np.ndarray] = [np.ndarray(0)] * self.nb_layers
@@ -129,9 +124,7 @@ class Model:
                 np.random.randn(layers[i][0], layers[i - 1][0])
                 * np.sqrt(2 / layers[i - 1][0])
             )
-            self.bias.append(
-                np.random.randn(layers[i][0], 1) * np.sqrt(2 / layers[i - 1][0])
-            )
+            self.bias.append(np.zeros(shape=(layers[i][0], 1)))
             self.activation_fn.append(layers[i][1])
 
     @staticmethod
@@ -213,17 +206,35 @@ class Model:
             self.weights[i] = self.weights[i] - dW[i] * self.lr
             self.bias[i] = self.bias[i] - db[i] * self.lr
 
-    def _run_epoch(self, ds: Dataset) -> float:
-        loss = 0.0
+    def _train_epoch(self, ds: Dataset) -> float:
+        weighted_loss = 0.0
+        samples = 0
 
         for _X, _y in ds:
+            n = _y.shape[-1]
 
             y_pred = self._forward(_X)
-            loss += self._calc_loss(y_pred=y_pred, y_true=_y)
+            weighted_loss += self._calc_loss(y_pred=y_pred, y_true=_y) * n
             dW, db = self._backward(y_pred=y_pred, y_true=_y)
             self._update(dW, db)
 
-        return loss / len(ds)
+            samples += n
+
+        return weighted_loss / samples
+
+    def _evaluate(self, ds: Dataset) -> float:
+        weighted_loss = 0.0
+        samples = 0
+
+        for _X, _y in ds:
+            n = _y.shape[-1]
+
+            y_pred = self._forward(_X)
+            weighted_loss += self._calc_loss(y_pred=y_pred, y_true=_y) * n
+
+            samples += n
+
+        return weighted_loss / samples
 
     def train(
         self, train_ds: Dataset, test_ds: Dataset, epochs: int, run_log_path: str
@@ -243,7 +254,7 @@ class Model:
             for epoch in tr:
 
                 start = time.time()
-                train_loss = self._run_epoch(train_ds)
+                train_loss = self._train_epoch(train_ds)
                 train_s = time.time() - start
 
                 metrics = {
@@ -257,7 +268,7 @@ class Model:
 
                 if test_ds:
                     start = time.time()
-                    test_loss = self._run_epoch(test_ds)
+                    test_loss = self._evaluate(test_ds)
                     test_s = time.time() - start
 
                     metrics.update({"test_loss": test_loss, "test_s": test_s})

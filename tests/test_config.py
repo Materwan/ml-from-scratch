@@ -68,13 +68,13 @@ def test_check_config_accepts_integer_val_split(tmp_path):
     check_config(str(config))
 
 
-def test_check_config_accepts_missing_seed(tmp_path):
-    # Model falls back to seed 42 when none is given, so the config should not require it.
+def test_check_config_rejects_missing_seed(tmp_path):
     text = Path(EXAMPLE_YAML).read_text().replace("  seed: 42\n", "")
     config = tmp_path / "no_seed.yaml"
     config.write_text(text)
 
-    check_config(str(config))
+    with pytest.raises(ValueError, match=r"config\.model is missing required keys: \['seed'\]"):
+        check_config(str(config))
 
 
 def test_copy_config_writes_a_config_equal_to_the_source(tmp_path):

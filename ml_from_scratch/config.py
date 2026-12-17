@@ -7,7 +7,7 @@ from typing import Tuple, Any, Dict
 STRUCTURE = {
     "epochs": int,
     "model": {
-        "seed": (int, None),
+        "seed": int,
         "input_size": int,
         "learning_rate": (int, float),
         "loss": str,

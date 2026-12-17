@@ -84,7 +84,7 @@ def test_three_class_softmax_model_learns_clusters(tmp_path):
     X3 = np.array([[0.0, 0.1, 1.0, 1.1, 0.0, 0.1], [0.0, 0.1, 0.0, 0.1, 1.0, 1.1]])
     labels = np.array([0, 0, 1, 1, 2, 2])
     Y3 = np.eye(3)[:, labels]
-    model = Model(2, [(8, "relu"), (3, "softmax")], "categorical_logloss", 0.5)
+    model = Model(2, [(8, "relu"), (3, "softmax")], "categorical_logloss", 0.5, 42)
     before = model._calc_loss(model._forward(X3), Y3)
 
     model.train(split_batch(X3, Y3, 6), [], 500, str(tmp_path / "history.csv"))
@@ -92,3 +92,16 @@ def test_three_class_softmax_model_learns_clusters(tmp_path):
     pred = model._forward(X3)
     assert model._calc_loss(pred, Y3) < before
     np.testing.assert_array_equal(pred.argmax(axis=0), labels)
+
+
+def test_logged_train_loss_is_the_mean_loss_over_the_epoch(tmp_path):
+    # One full-batch epoch: the logged train_loss must equal the loss of the batch
+    # (computed before the update), not that loss divided by the batch size.
+    model, _, _, _ = load_config(EXAMPLE_YAML)
+    before = model._calc_loss(model._forward(X), Y)
+    history = tmp_path / "history.csv"
+
+    model.train(split_batch(X, Y, 4), [], 1, str(history))
+
+    rows = list(csv.DictReader(history.open()))
+    assert float(rows[0]["train_loss"]) == pytest.approx(before)

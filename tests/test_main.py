@@ -35,7 +35,7 @@ def test_main_leaves_no_run_dir_when_training_fails(tmp_path, monkeypatch):
     # (An empty dataset is rejected before init_log, so it would test nothing here.)
     monkeypatch.setattr(sys, "argv", ["main", EXAMPLE_YAML])
     monkeypatch.setattr(
-        Model, "_run_epoch", lambda self, ds: (_ for _ in ()).throw(RuntimeError("boom"))
+        Model, "_train_epoch", lambda self, ds: (_ for _ in ()).throw(RuntimeError("boom"))
     )
     # Without runs/, init_log fails before creating the run dir and the test checks nothing.
     Path("runs").mkdir()
