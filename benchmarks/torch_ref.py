@@ -23,7 +23,7 @@ def _replace_with_retry(src, dst, tries: int = 10):
 ACTIVATIONS = {
     "relu": torch.nn.ReLU,
     "sigmoid": torch.nn.Sigmoid,
-    "softmax": torch.nn.Softmax,
+    "softmax": torch.nn.Identity,
 }
 LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
     "binary_crossentropy": torch.nn.BCELoss(),
@@ -57,6 +57,8 @@ class TorchModel(torch.nn.Module):
                     f'got "{layers[i][1]}", excpected in '
                     f'[{" ".join(ACTIVATIONS.keys())}]'
                 )
+            if layers[i][1] == "softmax" and i != len(layers) - 1:
+                raise ValueError("softmax is only supported on the output layer.")
 
         self.lr = learning_rate
 
@@ -114,7 +116,7 @@ class TorchModel(torch.nn.Module):
         samples = 0
 
         for _X, _y in ds:
-            n = _y.shape[-1]
+            n = _y.shape[0]
 
             self.optimizer.zero_grad()
             y_pred = self.forward(_X)
@@ -122,7 +124,7 @@ class TorchModel(torch.nn.Module):
             loss.backward()
             self.optimizer.step()
 
-            weighted_loss += loss.item()
+            weighted_loss += loss.item() * n
             samples += n
 
         return weighted_loss / samples
@@ -132,12 +134,12 @@ class TorchModel(torch.nn.Module):
         samples = 0
 
         for _X, _y in ds:
-            n = _y.shape[-1]
+            n = _y.shape[0]
 
             y_pred = self.forward(_X)
             loss = self.calc_loss(y_pred, _y)
 
-            weighted_loss += loss.item()
+            weighted_loss += loss.item() * n
             samples += n
 
         return weighted_loss / samples
@@ -180,8 +182,6 @@ class TorchModel(torch.nn.Module):
                     "train_loss": train_loss,
                     "lr": self.lr,
                     "train_s": train_s,
-                    "total_s": time.time() - start_total,
-                    "finished_at": now(True),
                 }
                 last = {"epoch": epoch + 1, "train_loss": train_loss}
 
@@ -195,6 +195,10 @@ class TorchModel(torch.nn.Module):
                     score = test_loss
                 else:
                     score = train_loss
+
+                metrics.update(
+                    {"total_s": time.time() - start_total, "finished_at": now(True)}
+                )
 
                 if score < best - 1e-6:
                     best = score
@@ -219,14 +223,23 @@ def load_checkpoint(
         cfg = yaml.safe_load(file)
     model = TorchModel.from_conf(cfg["model"])
 
-    with torch.load(run_dir / name) as ckpt:
-        epoch = int(ckpt["epoch"])
-        key = "test_loss" if "test_loss" in ckpt.files else "train_loss"
-        loss = float(ckpt[key])
+    ckpt = torch.load(run_dir / name, map_location="cpu")
+    epoch = int(ckpt["epoch"])
+    key = "test_loss" if "test_loss" in ckpt else "train_loss"
+    loss = float(ckpt[key])
 
-        model.load_state_dict(ckpt["state_dict"])
+    model.load_state_dict(ckpt["state_dict"])
 
     return model, epoch, loss
+
+
+def copy_weights_from(scratch, model: TorchModel):
+    """Load the NumPy Model's W/b into this TorchModel, so both start from the same weights."""
+    linears = [m for m in model.layers if isinstance(m, torch.nn.Linear)]
+    with torch.no_grad():
+        for i, lin in enumerate(linears):
+            lin.weight.copy_(torch.from_numpy(scratch.weights[i]).float())
+            lin.bias.copy_(torch.from_numpy(scratch.bias[i].ravel()).float())
 
 
 def run_torch(config_file: str):
@@ -249,3 +262,4 @@ def run_torch(config_file: str):
         raise e
 
     print(f"Log write at {run_dir}")
+    return run_dir

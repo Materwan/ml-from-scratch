@@ -58,6 +58,40 @@ def test_init_log_twice_in_the_same_second_uses_two_dirs(monkeypatch):
     assert first.is_dir() and second.is_dir()
 
 
+def test_provenance_is_unknown_when_git_fails(monkeypatch):
+    def no_git(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(log.subprocess, "check_output", no_git)
+    env = log.provenance()
+
+    assert env["commit"] == "unknown"
+    assert env["dirty"] is None
+
+
+def test_init_log_writes_unknown_state_when_git_fails(monkeypatch):
+    def no_git(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(log.subprocess, "check_output", no_git)
+    run_dir = log.init_log()
+
+    assert (run_dir / "env.txt").read_text().splitlines()[1] == "commit unknown (unknown)"
+
+
+def test_provenance_is_dirty_when_status_lists_changes(monkeypatch):
+    def fake_git(cmd, **kwargs):
+        if cmd[1] == "rev-parse":
+            return "abc1234\n"
+        return " M ml_from_scratch/model.py\n"
+
+    monkeypatch.setattr(log.subprocess, "check_output", fake_git)
+    env = log.provenance()
+
+    assert env["commit"] == "abc1234"
+    assert env["dirty"] is True
+
+
 def test_write_head_keeps_the_log_order():
     buf, writer = _writer()
     log.write_head(writer, ["test_loss", "epoch", "train_loss"])

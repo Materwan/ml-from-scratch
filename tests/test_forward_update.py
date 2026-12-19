@@ -11,7 +11,7 @@ X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]], dtype=float)
 def make_model(arch, lr=0.1):
     """Hidden layers use ReLU, the output layer sigmoid."""
     layers = [(s, "relu") for s in arch[:-1]] + [(arch[-1], "sigmoid")]
-    return Model(2, layers, "binary_crossentropy", lr)
+    return Model(2, layers, "binary_crossentropy", lr, rng=np.random.default_rng(0))
 
 
 def reference_forward(weights, biases, X):
@@ -25,14 +25,12 @@ def reference_forward(weights, biases, X):
 
 @pytest.mark.parametrize("arch", [[1], [3, 1], [4, 3, 1], [5, 4, 3, 1]])
 def test_forward_matches_reference(arch):
-    np.random.seed(1)
     model = make_model(arch)
     expected = reference_forward(model.weights, model.bias, X)
     np.testing.assert_allclose(model._forward(X), expected, rtol=1e-10)
 
 
 def test_update_applies_gradient_descent_step():
-    np.random.seed(3)
     model = make_model([3, 1], lr=0.5)
     W_before = [W.copy() for W in model.weights]
     b_before = [b.copy() for b in model.bias]
@@ -47,7 +45,6 @@ def test_update_applies_gradient_descent_step():
 
 
 def test_update_with_zero_gradient_changes_nothing():
-    np.random.seed(4)
     model = make_model([4, 3, 1])
     W_before = [W.copy() for W in model.weights]
     zeros_dW = [np.zeros_like(W) for W in model.weights]
@@ -58,7 +55,6 @@ def test_update_with_zero_gradient_changes_nothing():
 
 
 def test_update_with_zero_learning_rate_changes_nothing():
-    np.random.seed(5)
     model = make_model([3, 1], lr=0.0)
     W_before = [W.copy() for W in model.weights]
     dW = [np.ones_like(W) for W in model.weights]

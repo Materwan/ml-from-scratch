@@ -136,7 +136,6 @@ def test_rejects_sigmoid_output_with_categorical_loss():
 
 
 def test_softmax_forward_gives_one_column_per_example_summing_to_one():
-    np.random.seed(0)
     model = Model(2, [(4, "relu"), (3, "softmax")], "categorical_crossentropy", 0.1)
     y = model._forward(X)
     assert y.shape == (3, X.shape[1])

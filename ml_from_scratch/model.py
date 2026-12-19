@@ -81,7 +81,9 @@ class Model:
         layers: List[Tuple[int, str]],
         loss: str,
         learning_rate: float,
+        rng: np.random.Generator | None = None,
     ):
+        rng = np.random.default_rng() if rng is None else rng
         for i in range(len(layers)):
             if ACTIVATIONS.get(layers[i][1]) is None:
                 raise ValueError(
@@ -117,7 +119,7 @@ class Model:
         self.lr = learning_rate
 
         self.weights: List[np.ndarray] = [
-            np.random.randn(layers[0][0], input_size) * np.sqrt(2 / input_size)
+            rng.standard_normal((layers[0][0], input_size)) * np.sqrt(2 / input_size)
         ]
         self.bias: List[np.ndarray] = [np.zeros(shape=(layers[0][0], 1))]
         self.activation_fn: List[str] = [layers[0][1]]
@@ -129,14 +131,14 @@ class Model:
         for i in range(1, len(layers)):
 
             self.weights.append(
-                np.random.randn(layers[i][0], layers[i - 1][0])
+                rng.standard_normal((layers[i][0], layers[i - 1][0]))
                 * np.sqrt(2 / layers[i - 1][0])
             )
             self.bias.append(np.zeros(shape=(layers[i][0], 1)))
             self.activation_fn.append(layers[i][1])
 
     @staticmethod
-    def from_conf(data: Dict) -> Model:
+    def from_conf(data: Dict, rng: np.random.Generator | None = None) -> Model:
 
         input_size = data["input_size"]
         loss = data["loss"]
@@ -151,6 +153,7 @@ class Model:
             layers=layers,
             loss=loss,
             learning_rate=learning_rate,
+            rng=rng,
         )
 
     def _forward(self, X: np.ndarray) -> np.ndarray:
@@ -287,8 +290,6 @@ class Model:
                     "train_loss": train_loss,
                     "lr": self.lr,
                     "train_s": train_s,
-                    "total_s": time.time() - start_total,
-                    "finished_at": now(True),
                 }
                 last = {"epoch": epoch + 1, "train_loss": train_loss}
 
@@ -302,6 +303,10 @@ class Model:
                     score = test_loss
                 else:
                     score = train_loss
+
+                metrics.update(
+                    {"total_s": time.time() - start_total, "finished_at": now(True)}
+                )
 
                 if score < best - 1e-6:
                     best = score
@@ -336,12 +341,10 @@ def load_checkpoint(run_dir: Path, name: str = "best.npz") -> Tuple[Model, int, 
     return model, epoch, loss
 
 
-def run_scratch(config_file: str):
+def run_scratch(config_file: str) -> Path:
     data, train_ds, test_ds, epoch, seed = load_config(config_file)
 
-    np.random.seed(seed)
-
-    model = Model.from_conf(data["model"])
+    model = Model.from_conf(data["model"], rng=np.random.default_rng(seed))
 
     run_dir = init_log(numpy=__import__("numpy").__version__)
     copy_config(config_file, run_dir / "config.yaml")
@@ -353,3 +356,4 @@ def run_scratch(config_file: str):
         raise e
 
     print(f"Log write at {run_dir}")
+    return run_dir

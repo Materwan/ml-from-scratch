@@ -23,14 +23,25 @@ def now(include_ms: bool = False) -> str:
     return datetime.datetime.now().strftime("%Y-%m-%dT%H.%M.%SZ")
 
 
-def provenance() -> Dict[str, str]:
+def provenance() -> Dict[str, Any]:
+    here = Path(__file__).resolve().parent
     try:
         sha = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"], text=True
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=here,
+            text=True,
+            stderr=subprocess.DEVNULL,
         ).strip()
-        dirty = subprocess.run(["git", "diff", "--quiet"]).returncode != 0
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain"],
+                cwd=here,
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        )
     except Exception:
-        sha, dirty = None, None
+        sha, dirty = "unknown", None
     return {
         "python": sys.version.split()[0],
         "os": platform.platform(),
@@ -62,7 +73,8 @@ def init_log(**deps) -> Path:
 
     env = provenance()
 
-    state = "dirty" if env["dirty"] else "clean"
+    dirty = env["dirty"]
+    state = "unknown" if dirty is None else ("dirty" if dirty else "clean")
     with open(run_env, "w") as file:
         file.write(f"Python {env['python']} | {env['os']}")
         for key, value in deps.items():

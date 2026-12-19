@@ -16,14 +16,14 @@ Y = np.array([[0, 1, 1, 0]], dtype=float)
 
 
 def example_model() -> Model:
-    data, *_ = load_config(EXAMPLE_YAML)
-    return Model.from_conf(data["model"])
+    data, _, _, _, seed = load_config(EXAMPLE_YAML)
+    return Model.from_conf(data["model"], rng=np.random.default_rng(seed))
 
 
 def test_xor_is_learned_with_example_config(tmp_path):
     # Same config, epochs and batch size as ml_from_scratch/main.py.
-    data, train_ds, test_ds, epochs, _ = load_config(EXAMPLE_YAML)
-    model = Model.from_conf(data["model"])
+    data, train_ds, test_ds, epochs, seed = load_config(EXAMPLE_YAML)
+    model = Model.from_conf(data["model"], rng=np.random.default_rng(seed))
     model.train(train_ds, test_ds, epochs, tmp_path)
 
     pred = model._forward(X)
@@ -86,11 +86,16 @@ def test_train_raises_clear_error_on_empty_training_set(tmp_path):
 
 def test_three_class_softmax_model_learns_clusters(tmp_path):
     # Three clusters, one per class, labelled 0, 1, 2 (one-hot targets).
-    np.random.seed(0)
     X3 = np.array([[0.0, 0.1, 1.0, 1.1, 0.0, 0.1], [0.0, 0.1, 0.0, 0.1, 1.0, 1.1]])
     labels = np.array([0, 0, 1, 1, 2, 2])
     Y3 = np.eye(3)[:, labels]
-    model = Model(2, [(8, "relu"), (3, "softmax")], "categorical_crossentropy", 0.5)
+    model = Model(
+        2,
+        [(8, "relu"), (3, "softmax")],
+        "categorical_crossentropy",
+        0.5,
+        rng=np.random.default_rng(0),
+    )
     before = model._calc_loss(model._forward(X3), Y3)
 
     model.train(split_batch(X3, Y3, 6), [], 500, tmp_path)
