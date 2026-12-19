@@ -69,11 +69,23 @@ def test_check_config_accepts_integer_val_split(tmp_path):
 
 
 def test_check_config_rejects_missing_seed(tmp_path):
-    text = Path(EXAMPLE_YAML).read_text().replace("  seed: 42\n", "")
+    text = Path(EXAMPLE_YAML).read_text().replace("seed: 42\n", "")
     config = tmp_path / "no_seed.yaml"
     config.write_text(text)
 
-    with pytest.raises(ValueError, match=r"config\.model is missing required keys: \['seed'\]"):
+    with pytest.raises(ValueError, match=r"config is missing required keys: \['seed'\]\."):
+        check_config(str(config))
+
+
+def test_check_config_rejects_seed_under_model(tmp_path):
+    # seed is a top-level key now: the old model.seed is an unexpected key.
+    text = Path(EXAMPLE_YAML).read_text().replace(
+        "input_size: 2\n", "input_size: 2\n  seed: 42\n"
+    )
+    config = tmp_path / "old_seed.yaml"
+    config.write_text(text)
+
+    with pytest.raises(ValueError, match=r"config\.model has unexpected keys: \['seed'\]"):
         check_config(str(config))
 
 
@@ -86,11 +98,12 @@ def test_copy_config_writes_a_config_equal_to_the_source(tmp_path):
     )
 
 
-def test_load_config_reads_epochs_model_and_data():
-    model, train_ds, test_ds, epochs = load_config(EXAMPLE_YAML)
+def test_load_config_reads_epochs_seed_model_and_data():
+    data, train_ds, test_ds, epochs, seed = load_config(EXAMPLE_YAML)
     assert epochs == 500
-    assert model.nb_layers == 2
-    assert model.lr == 1
+    assert seed == 42
+    assert data["model"]["layers"][0] == {"size": 16, "activation": "relu"}
+    assert data["model"]["learning_rate"] == 1
     assert len(train_ds) == 1
     assert train_ds[0][0].shape == (2, 4)
     assert test_ds == []

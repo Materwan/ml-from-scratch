@@ -14,8 +14,9 @@ Phase goal: a clean, tested v0.1 before 20 December 2026.
 
 - Architecture from the YAML config: input size, then a list of `(size, activation)` layers;
 - He initialisation for the weights (normal, standard deviation `sqrt(2 / n_in)`), biases start at zero;
+- a single top-level `seed` in the config seeds NumPy before the weights are drawn, so the same config gives the same run;
 - forward pass for any number of layers, including a single layer (logistic regression);
-- ReLU for hidden layers, sigmoid (`logloss`) or softmax (`categorical_logloss`) for the output layer;
+- ReLU for hidden layers, sigmoid (`binary_crossentropy`) or softmax (`categorical_crossentropy`) for the output layer;
 - mean binary cross-entropy, with `eps = 1e-7` clipping to avoid `log(0)`, and categorical cross-entropy for one-hot labels;
 - full backpropagation: output `dZ = (ŷ - y) / m`, then layer by layer upwards;
 - gradient descent update of weights and biases, full batch or mini-batch (consecutive slices, no shuffling);
@@ -24,6 +25,7 @@ Phase goal: a clean, tested v0.1 before 20 December 2026.
 - config validation: missing keys, unexpected keys and wrong types are reported with their path;
 - per-run directory `runs/<timestamp>/`: a copy of the config, the environment and git commit (`env.txt`), `history.csv` (one row per epoch) and checkpoints (`best.npz`, `last.npz`);
 - `load_checkpoint` rebuilds a model from a run directory, with the weights of a saved checkpoint;
+- checkpoint writes retry for about two seconds when the file is locked (Windows), then fail;
 - XOR learned with the example config (2 inputs, 16 ReLU hidden units, 1 sigmoid output);
 - a 3-class softmax model learns three clusters in the tests, and `backward` matches finite differences of the loss.
 
@@ -37,7 +39,7 @@ Python ≥ 3.10 and [uv](https://docs.astral.sh/uv/).
 uv sync
 ```
 
-Dependencies: NumPy, PyYAML (config loading) and tqdm (progress bar). pytest is a dev dependency.
+Dependencies: NumPy, PyYAML (config loading) and tqdm (progress bar). `torch` is only used by the PyTorch reference in `benchmarks/`. pytest is a dev dependency.
 
 ## Configuration
 
@@ -45,10 +47,10 @@ Model, data and training loop live in a YAML file. The repository ships `example
 
 ```yaml
 epochs: 500
+seed: 42
 model:
-  seed: 42
   input_size: 2
-  loss: logloss
+  loss: binary_crossentropy
   learning_rate: 1
   layers:
     - size: 16
@@ -64,21 +66,21 @@ data:
 | Key | Required | Meaning |
 |---|---|---|
 | `epochs` | yes | number of passes over the training set |
-| `model.seed` | yes | seed for the weight initialisation |
+| `seed` | yes | seed for NumPy, set before the weights are drawn |
 | `model.input_size`, `model.loss`, `model.learning_rate`, `model.layers` | yes | the network (see below) |
 | `data.name` | yes | `xor` or `npz` |
 | `data.path` | for `npz` | path to the `.npz` file |
 | `data.batch_size` | yes | positive; consecutive samples per gradient update |
 | `data.val_split` | yes | fraction in `[0, 1)` of the last samples held out as a validation set |
 
-Unknown keys are rejected. Check a config without training it:
+Unknown keys are rejected, so `seed` must sit at the top level, not under `model`. Check a config without training it:
 
 ```python
 from ml_from_scratch.config import check_config
 check_config("example.yaml")
 ```
 
-Accepted activations: `relu`, `sigmoid`, `softmax`. Only `relu` has a hidden-layer derivative, so it is the only activation that trains in a hidden layer; `softmax` is meant for a multi-class output layer. Accepted losses: `logloss` (binary cross-entropy, with `sigmoid`) and `categorical_logloss` (with `softmax`, one-hot labels).
+Accepted activations: `relu`, `sigmoid`, `softmax`. Only `relu` has a hidden-layer derivative, so it is the only activation that trains in a hidden layer; `softmax` is meant for a multi-class output layer. Accepted losses: `binary_crossentropy` (with `sigmoid`) and `categorical_crossentropy` (with `softmax`, one-hot labels). The former names `logloss` and `categorical_logloss` are rejected.
 
 ## Run
 
@@ -92,11 +94,18 @@ uv run python -m ml_from_scratch.main my_config.yaml
 Without argument, `main` loads `./example.yaml`. It trains for `epochs` epochs, shows the loss in a progress bar and prints the run directory. Each run creates `runs/<timestamp>/` with:
 
 - `config.yaml`: a copy of the config used;
-- `env.txt`: Python, numpy and OS versions, and the git commit (marked `dirty` if there are uncommitted changes);
+- `env.txt`: Python, OS and numpy versions on the first line, and the git commit (marked `dirty` if there are uncommitted changes) on the second;
 - `history.csv`: one row per epoch, with the columns `epoch`, `train_loss`, `lr`, `train_s`, `total_s`, `finished_at`, plus `test_loss` and `test_s` when `val_split` is not 0;
 - `best.npz` and `last.npz`: the checkpoints described below.
 
 If `epochs` is 0, no checkpoint is written.
+
+The same config can run through the PyTorch reference in `benchmarks/`, to compare the two implementations:
+
+```bash
+uv run python -m benchmarks.run --backend scratch
+uv run python -m benchmarks.run --backend torch --config example.yaml
+```
 
 ## Checkpoints
 
@@ -125,18 +134,18 @@ If training raises an exception, the run directory is removed.
 uv run pytest
 ```
 
-The suite (109 tests) covers:
+The suite (115 tests) covers:
 
 - `test_activations.py`: ReLU, its derivative, sigmoid and softmax, including the overflow case;
-- `test_model.py`: weight and bias shapes, building a model from a config, the seed, single-layer and softmax forward passes, evaluation leaving the weights unchanged, input and config validation, including the loss/activation pairing rules;
+- `test_model.py`: weight and bias shapes, building a model from a config, single-layer and softmax forward passes, evaluation leaving the weights unchanged, input and config validation, the loss/activation pairing rules (and the rejection of the old loss names), and the retry of a checkpoint write on a locked file;
 - `test_forward_update.py`: forward pass against a NumPy reference, and the SGD update;
 - `test_gradients.py`: `backward` against central finite differences for every parameter, for 1 to 4 layers, plus shape checks, error paths (including softmax in a hidden layer), and a 3-output softmax model checked numerically;
 - `test_loss.py`: binary cross-entropy values, batch mean, saturation and shape errors; categorical cross-entropy value, saturation and shape error;
-- `test_config.py`: `check_config` (types, optional `path`, unexpected keys, missing `seed`), `load_config` (returns model, train and test datasets, epochs), `copy_config`;
+- `test_config.py`: `check_config` (types, optional `path`, unexpected keys, a missing top-level `seed`, a `seed` under `model`), `load_config` (returns the config, train and test datasets, epochs and seed), `copy_config`;
 - `test_dataset.py`: the validation split, mini-batching, `load_data` for `xor` and `npz`, and its input checks;
-- `test_log.py`: timestamps, run directory names (two runs in the same second get two directories), `env.txt`, and CSV column order;
+- `test_log.py`: timestamps, run directory names (two runs in the same second get two directories), `env.txt` (including the extra dependency versions on its first line), and CSV column order;
 - `test_train.py`: XOR is learned with the example config, training lowers the loss (full batch and mini-batch), the history CSV columns, the test loss column, the logged epoch loss is the mean over the samples, the checkpoints (`last.npz` holds the final weights, `best.npz` the best epoch, and a stored test loss of 0.0 is read as 0.0), and a 3-class softmax model learns three clusters;
-- `test_main.py`: `main` writes the run directory with its checkpoints, rejects two arguments, and removes the run directory when training fails.
+- `test_main.py`: `run_scratch` gives the same weights for the same seed and different ones for a different seed, and records the numpy version; `main` writes the run directory with its checkpoints, rejects two arguments, and removes the run directory when training fails.
 
 `conftest.py` runs every test in a temporary directory, so the `runs/` logs stay out of the repo.
 
@@ -168,18 +177,19 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 
 | File | Role |
 |---|---|
-| `ml_from_scratch/model.py` | `Model`: validation, initialisation, `from_conf`, `forward`, `calc_loss`, `backward`, `update`, `train` (epoch loop with validation, checkpoints and a tqdm progress bar), `load_checkpoint`; activation and loss tables |
-| `ml_from_scratch/config.py` | `check_config`, `load_config` (model, train and test datasets, epochs), `copy_config`: YAML reading and structure validation |
+| `ml_from_scratch/model.py` | `Model`: validation, initialisation, `from_conf`, `forward`, `calc_loss`, `backward`, `update`, `train` (epoch loop with validation, checkpoints and a tqdm progress bar), `load_checkpoint`; activation and loss tables; `run_scratch`, which seeds NumPy, builds the model, creates the run and trains |
+| `ml_from_scratch/config.py` | `check_config`, `load_config` (config, train and test datasets, epochs, seed), `copy_config`: YAML reading and structure validation |
 | `ml_from_scratch/dataset.py` | `load_data`, the `xor` and `npz` sources, validation split and mini-batching |
-| `ml_from_scratch/log.py` | run directory creation, `env.txt` (environment and git commit), CSV helpers |
-| `ml_from_scratch/main.py` | entry point: loads the config, creates the run, trains |
+| `ml_from_scratch/log.py` | run directory creation, `env.txt` (environment, extra dependency versions and git commit), CSV helpers |
+| `ml_from_scratch/main.py` | entry point: calls `run_scratch` on the config file |
+| `benchmarks/` | `run.py` (`--backend scratch` or `torch`) and `torch_ref.py`, a PyTorch version of the same model and loop for comparison |
 | `example.yaml` | example config: model and XOR data |
 | `tests/` | pytest suite (see above), with `conftest.py` |
-| `pyproject.toml` | project metadata, dependencies, pytest settings |
+| `pyproject.toml` | project metadata, dependencies (including `torch`), pytest settings |
 
 ## Known limitations
 
-- The output layer is assumed to be sigmoid + `logloss`, or softmax + `categorical_logloss`: `backward` uses `ŷ - y` there without checking the activation or the loss. Any other pairing gives wrong gradients silently.
+- The output layer is assumed to be sigmoid + `binary_crossentropy`, or softmax + `categorical_crossentropy`: `backward` uses `ŷ - y` there without checking the activation or the loss. Any other pairing gives wrong gradients silently.
 - Hidden layers need a derivative in `ACTIVATION_DERIVATIVES`, so only ReLU works there today; `sigmoid` or `softmax` in a hidden layer raises an error in `backward`.
 - Mini-batches are consecutive slices in the order given: there is no shuffling between epochs.
 - Validation is a fixed split of the last samples, not a random one, and there is no accuracy: `history.csv` only holds losses.
@@ -189,7 +199,7 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 - [x] training driven by the config file (epochs, batch size, seed) with the loss logged to CSV;
 - [x] validation split and test loss in the history;
 - [x] logged epoch loss is the mean over the epoch's samples;
-- [ ] a multi-class example config (softmax + `categorical_logloss`) with its own demo data; shuffling between epochs;
+- [ ] a multi-class example config (softmax + `categorical_crossentropy`) with its own demo data; shuffling between epochs;
 - [ ] comparison with an equivalent PyTorch implementation (same init, same seed);
 - [ ] MNIST with a dense network from scratch, with a target accuracy written down before the run;
 - [ ] `v0.1` tag.

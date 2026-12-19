@@ -1,13 +1,12 @@
 import yaml
 import numpy as np
-from .model import Model
 from .dataset import Dataset, load_data
-from typing import Tuple, Any, Dict
+from typing import Tuple, Any, Dict, Optional, Literal
 
 STRUCTURE = {
     "epochs": int,
+    "seed": int,
     "model": {
-        "seed": int,
         "input_size": int,
         "learning_rate": (int, float),
         "loss": str,
@@ -80,21 +79,16 @@ def check_config(config_file: str):
     _read_config(config_file)
 
 
-def load_config(config_file: str) -> Tuple[Model, Dataset, Dataset, int]:
+def load_config(config_file: str) -> Tuple[Dict, Dataset, Dataset, int, int]:
 
     data = _read_config(config_file)
 
-    epochs = data.get("epochs")
-    batch_size = data.get("batch_size")
-
-    if epochs is None:
-        raise ValueError("epochs not given in the config file.")
-
-    model = Model.from_conf(data["model"])
-
     train_ds, test_ds = load_data(data["data"])
 
-    return (model, train_ds, test_ds, epochs)
+    epochs = data.get("epochs")
+    seed = data.get("seed")
+
+    return data, train_ds, test_ds, epochs, seed
 
 
 def copy_config(src: str, dst: str):

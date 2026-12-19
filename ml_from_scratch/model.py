@@ -1,10 +1,21 @@
 import numpy as np
-import csv, yaml, time, os
+import csv, yaml, time, os, shutil
 from pathlib import Path
 from .dataset import Dataset
-from .log import write_head, write_line, now
-from typing import List, Tuple, Dict, Callable, Optional, Any
+from .log import init_log, write_head, write_line, now
+from .config import load_config, copy_config
+from typing import List, Tuple, Dict, Callable, Any
 from tqdm import trange
+
+
+def _replace_with_retry(src, dst, tries: int = 10):
+    for i in range(tries):
+        try:
+            return os.replace(src, dst)
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.05 * (i + 1))
 
 
 def ReLu(x: np.ndarray) -> np.ndarray:
@@ -32,7 +43,8 @@ def _check_same_shape(y_pred: np.ndarray, y_true: np.ndarray):
         )
 
 
-def logloss(y_pred: np.ndarray, y_true: np.ndarray):
+def binary_crossentropy(y_pred: np.ndarray, y_true: np.ndarray):
+    """From logits."""
     _check_same_shape(y_pred, y_true)
 
     eps = 1e-7
@@ -42,7 +54,8 @@ def logloss(y_pred: np.ndarray, y_true: np.ndarray):
     return -(1 / m) * np.sum(y_true * np.log(p) + (1 - y_true) * np.log(1 - p))
 
 
-def categorical_logloss(y_pred: np.ndarray, y_true: np.ndarray):
+def categorical_crossentropy(y_pred: np.ndarray, y_true: np.ndarray):
+    """From logits."""
     _check_same_shape(y_pred, y_true)
 
     eps = 1e-7
@@ -55,8 +68,8 @@ def categorical_logloss(y_pred: np.ndarray, y_true: np.ndarray):
 ACTIVATIONS = {"relu": ReLu, "sigmoid": sigmoid, "softmax": softmax}
 ACTIVATION_DERIVATIVES = {"relu": dReLu}
 LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
-    "logloss": logloss,
-    "categorical_logloss": categorical_logloss,
+    "binary_crossentropy": binary_crossentropy,
+    "categorical_crossentropy": categorical_crossentropy,
 }
 
 
@@ -68,10 +81,7 @@ class Model:
         layers: List[Tuple[int, str]],
         loss: str,
         learning_rate: float,
-        seed: int,
     ):
-        if any([type(layers[i][0]) != int for i in range(len(layers))]):
-            raise ValueError("Layer sizes must be int.")
         for i in range(len(layers)):
             if ACTIVATIONS.get(layers[i][1]) is None:
                 raise ValueError(
@@ -83,19 +93,16 @@ class Model:
             raise ValueError(
                 "The model does not accept relu as activation of the last layer."
             )
-        if layers[-1][1] == "softmax" and loss != "categorical_logloss":
+        if layers[-1][1] == "softmax" and loss != "categorical_crossentropy":
             raise ValueError(
                 "Activation 'softmax' for last layer "
-                "is only compatible with cross-entropy loss."
+                "is only compatible with categorical_crossentropy loss."
             )
-        if layers[-1][1] == "sigmoid" and loss != "logloss":
+        if layers[-1][1] == "sigmoid" and loss != "binary_crossentropy":
             raise ValueError(
                 "Activation 'sigmoid' for last layer "
-                "is only compatible with cross log loss."
+                "is only compatible with binary_crossentropy loss."
             )
-
-        self.seed = seed
-        np.random.seed(self.seed)
 
         self.input_size = input_size
         self.layers = layers
@@ -134,7 +141,6 @@ class Model:
         input_size = data["input_size"]
         loss = data["loss"]
         learning_rate = data["learning_rate"]
-        seed = data["seed"]
         layers = []
 
         for layer in data["layers"]:
@@ -145,7 +151,6 @@ class Model:
             layers=layers,
             loss=loss,
             learning_rate=learning_rate,
-            seed=seed,
         )
 
     def _forward(self, X: np.ndarray) -> np.ndarray:
@@ -247,7 +252,7 @@ class Model:
     def _save_checkpoint(self, path: str, **meta):
         tmp = str(path) + ".tmp.npz"
         np.savez(tmp, **meta, **self.params())
-        os.replace(tmp, path)
+        _replace_with_retry(tmp, path)
 
     def train(
         self,
@@ -329,3 +334,22 @@ def load_checkpoint(run_dir: Path, name: str = "best.npz") -> Tuple[Model, int, 
             model.bias[layer] = ckpt[f"b{layer}"]
 
     return model, epoch, loss
+
+
+def run_scratch(config_file: str):
+    data, train_ds, test_ds, epoch, seed = load_config(config_file)
+
+    np.random.seed(seed)
+
+    model = Model.from_conf(data["model"])
+
+    run_dir = init_log(numpy=__import__("numpy").__version__)
+    copy_config(config_file, run_dir / "config.yaml")
+
+    try:
+        model.train(train_ds, test_ds, epoch, run_dir)
+    except Exception as e:
+        shutil.rmtree(run_dir)
+        raise e
+
+    print(f"Log write at {run_dir}")

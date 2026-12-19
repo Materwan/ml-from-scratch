@@ -1,8 +1,8 @@
 epochs: 500
+seed: 42
 model:
-  seed: 42
   input_size: 2
-  loss: logloss
+  loss: binary_crossentropy
   learning_rate: 1
   layers:
     - size: 16

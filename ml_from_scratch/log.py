@@ -34,7 +34,6 @@ def provenance() -> Dict[str, str]:
     return {
         "python": sys.version.split()[0],
         "os": platform.platform(),
-        "numpy": __import__("numpy").__version__,
         "commit": sha,
         "dirty": dirty,
     }
@@ -48,7 +47,7 @@ def _find_dir_name(name: str, suffixe: int) -> str:
     return name + str(suffixe)
 
 
-def init_log() -> Path:
+def init_log(**deps) -> Path:
 
     timestamp = now()
 
@@ -65,7 +64,10 @@ def init_log() -> Path:
 
     state = "dirty" if env["dirty"] else "clean"
     with open(run_env, "w") as file:
-        file.write(f"Python {env['python']} | numpy {env['numpy']} | {env['os']}\n")
+        file.write(f"Python {env['python']} | {env['os']}")
+        for key, value in deps.items():
+            file.write(f" | {key} {value}")
+        file.write("\n")
         file.write(f"commit {env['commit']} ({state})")
 
     return run_dir

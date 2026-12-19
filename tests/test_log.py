@@ -37,6 +37,16 @@ def test_init_log_writes_env_txt():
     assert lines[1].startswith("commit ")
 
 
+def test_init_log_writes_extra_deps_on_the_first_env_line():
+    run_dir = log.init_log(numpy="1.26.4")
+
+    first = (run_dir / "env.txt").read_text().splitlines()[0]
+    assert first.endswith(" | numpy 1.26.4")
+
+    plain = log.init_log()
+    assert "numpy" not in (plain / "env.txt").read_text().splitlines()[0]
+
+
 def test_init_log_twice_in_the_same_second_uses_two_dirs(monkeypatch):
     # The run dir name only has second resolution: a second run in the same
     # second must get its own directory.

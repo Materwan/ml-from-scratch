@@ -15,9 +15,15 @@ X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]], dtype=float)
 Y = np.array([[0, 1, 1, 0]], dtype=float)
 
 
+def example_model() -> Model:
+    data, *_ = load_config(EXAMPLE_YAML)
+    return Model.from_conf(data["model"])
+
+
 def test_xor_is_learned_with_example_config(tmp_path):
     # Same config, epochs and batch size as ml_from_scratch/main.py.
-    model, train_ds, test_ds, epochs = load_config(EXAMPLE_YAML)
+    data, train_ds, test_ds, epochs, _ = load_config(EXAMPLE_YAML)
+    model = Model.from_conf(data["model"])
     model.train(train_ds, test_ds, epochs, tmp_path)
 
     pred = model._forward(X)
@@ -26,7 +32,7 @@ def test_xor_is_learned_with_example_config(tmp_path):
 
 
 def test_training_lowers_the_loss(tmp_path):
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     before = model._calc_loss(model._forward(X), Y)
     model.train(split_batch(X, Y, 4), [], 50, tmp_path)
     after = model._calc_loss(model._forward(X), Y)
@@ -35,7 +41,7 @@ def test_training_lowers_the_loss(tmp_path):
 
 def test_mini_batch_training_lowers_the_loss(tmp_path):
     # batch_size 2 on 4 points: two parameter updates per epoch.
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     before = model._calc_loss(model._forward(X), Y)
     model.train(split_batch(X, Y, 2), [], 50, tmp_path)
     after = model._calc_loss(model._forward(X), Y)
@@ -43,7 +49,7 @@ def test_mini_batch_training_lowers_the_loss(tmp_path):
 
 
 def test_train_writes_train_loss_history_csv(tmp_path):
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     history = tmp_path / "history.csv"
     model.train(split_batch(X, Y, 3), [], 5, tmp_path)
 
@@ -53,7 +59,7 @@ def test_train_writes_train_loss_history_csv(tmp_path):
 
 
 def test_train_with_test_set_also_logs_test_loss(tmp_path):
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     history = tmp_path / "history.csv"
     model.train(split_batch(X, Y, 2), split_batch(X, Y, 2), 3, tmp_path)
 
@@ -73,7 +79,7 @@ def test_train_with_test_set_also_logs_test_loss(tmp_path):
 
 def test_train_raises_clear_error_on_empty_training_set(tmp_path):
     # val_split close to 1 can leave no training sample: fail with a clear message.
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     with pytest.raises(ValueError):
         model.train([], [], 3, tmp_path)
 
@@ -84,7 +90,7 @@ def test_three_class_softmax_model_learns_clusters(tmp_path):
     X3 = np.array([[0.0, 0.1, 1.0, 1.1, 0.0, 0.1], [0.0, 0.1, 0.0, 0.1, 1.0, 1.1]])
     labels = np.array([0, 0, 1, 1, 2, 2])
     Y3 = np.eye(3)[:, labels]
-    model = Model(2, [(8, "relu"), (3, "softmax")], "categorical_logloss", 0.5, 42)
+    model = Model(2, [(8, "relu"), (3, "softmax")], "categorical_crossentropy", 0.5)
     before = model._calc_loss(model._forward(X3), Y3)
 
     model.train(split_batch(X3, Y3, 6), [], 500, tmp_path)
@@ -97,7 +103,7 @@ def test_three_class_softmax_model_learns_clusters(tmp_path):
 def test_logged_train_loss_is_the_mean_loss_over_the_epoch(tmp_path):
     # One full-batch epoch: the logged train_loss must equal the loss of the batch
     # (computed before the update), not that loss divided by the batch size.
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     before = model._calc_loss(model._forward(X), Y)
     history = tmp_path / "history.csv"
 
@@ -108,7 +114,7 @@ def test_logged_train_loss_is_the_mean_loss_over_the_epoch(tmp_path):
 
 
 def test_last_checkpoint_holds_the_final_weights(tmp_path):
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     model.train(split_batch(X, Y, 4), [], 3, tmp_path)
     copy_config(EXAMPLE_YAML, tmp_path / "config.yaml")
 
@@ -119,7 +125,7 @@ def test_last_checkpoint_holds_the_final_weights(tmp_path):
 
 
 def test_best_checkpoint_without_test_set_tracks_train_loss(tmp_path):
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     model.train(split_batch(X, Y, 4), [], 20, tmp_path)
     copy_config(EXAMPLE_YAML, tmp_path / "config.yaml")
 
@@ -130,7 +136,7 @@ def test_best_checkpoint_without_test_set_tracks_train_loss(tmp_path):
 
 
 def test_best_checkpoint_with_test_set_tracks_test_loss(tmp_path):
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     model.train(split_batch(X, Y, 2), split_batch(X, Y, 2), 20, tmp_path)
     copy_config(EXAMPLE_YAML, tmp_path / "config.yaml")
 
@@ -142,7 +148,7 @@ def test_best_checkpoint_with_test_set_tracks_test_loss(tmp_path):
 
 
 def test_best_checkpoint_weights_reproduce_the_recorded_test_loss(tmp_path):
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     test_ds = split_batch(X, Y, 2)
     model.train(split_batch(X, Y, 2), test_ds, 20, tmp_path)
     copy_config(EXAMPLE_YAML, tmp_path / "config.yaml")
@@ -153,7 +159,7 @@ def test_best_checkpoint_weights_reproduce_the_recorded_test_loss(tmp_path):
 
 def test_load_checkpoint_reads_a_test_loss_of_zero(tmp_path):
     # A test loss of exactly 0.0 must not fall back to train_loss.
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     copy_config(EXAMPLE_YAML, tmp_path / "config.yaml")
     np.savez(tmp_path / "best.npz", epoch=1, test_loss=0.0, train_loss=0.5, **model.params())
 
@@ -162,14 +168,14 @@ def test_load_checkpoint_reads_a_test_loss_of_zero(tmp_path):
 
 
 def test_checkpoints_leave_no_temporary_file(tmp_path):
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     model.train(split_batch(X, Y, 2), split_batch(X, Y, 2), 3, tmp_path)
 
     assert list(tmp_path.glob("*.tmp.npz")) == []
 
 
 def test_train_with_zero_epochs_writes_no_checkpoint(tmp_path):
-    model, _, _, _ = load_config(EXAMPLE_YAML)
+    model = example_model()
     model.train(split_batch(X, Y, 4), split_batch(X, Y, 2), 0, tmp_path)
 
     assert not (tmp_path / "last.npz").exists()

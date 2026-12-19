@@ -1,9 +1,5 @@
-import numpy as np
-import sys, shutil
-from pathlib import Path
-from .model import Model
-from .config import load_config, copy_config
-from .log import init_log
+import sys
+from .model import run_scratch
 
 
 def main() -> None:
@@ -18,18 +14,7 @@ def main() -> None:
     else:
         config_file = sys.argv[1]
 
-    model, train_ds, test_ds, epoch = load_config(config_file)
-
-    run_dir = init_log()
-    copy_config(config_file, run_dir / "config.yaml")
-
-    try:
-        model.train(train_ds, test_ds, epoch, run_dir)
-    except Exception as e:
-        shutil.rmtree(run_dir)
-        raise e
-
-    print(f"Log write at {run_dir}")
+    run_scratch(config_file)
 
 
 if __name__ == "__main__":

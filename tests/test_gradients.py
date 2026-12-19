@@ -20,7 +20,7 @@ ARCHITECTURES = [[1], [3, 1], [4, 3, 1], [5, 4, 3, 1]]
 def make_model(arch, lr=0.1):
     """Hidden layers use ReLU, the output layer sigmoid."""
     layers = [(s, "relu") for s in arch[:-1]] + [(arch[-1], "sigmoid")]
-    return Model(2, layers, "logloss", lr, 42)
+    return Model(2, layers, "binary_crossentropy", lr)
 
 
 def numerical_grads(model, X, Y):
@@ -88,7 +88,7 @@ def test_backward_raises_on_shape_mismatch():
 def test_backward_raises_when_hidden_activation_has_no_derivative():
     # Sigmoid is only supported in the output layer: it has no hidden-layer derivative here.
     np.random.seed(0)
-    model = Model(2, [(3, "sigmoid"), (1, "sigmoid")], "logloss", 0.1, 42)
+    model = Model(2, [(3, "sigmoid"), (1, "sigmoid")], "binary_crossentropy", 0.1)
     y_pred = model._forward(X)
     with pytest.raises(ValueError, match="derivate"):
         model._backward(y_pred, Y)
@@ -97,7 +97,7 @@ def test_backward_raises_when_hidden_activation_has_no_derivative():
 def test_three_output_softmax_model_gradients_match_numerical():
     # Softmax output with categorical cross-entropy: backward's ŷ - y shortcut applies.
     np.random.seed(0)
-    model = Model(2, [(4, "relu"), (3, "softmax")], "categorical_logloss", 0.1, 42)
+    model = Model(2, [(4, "relu"), (3, "softmax")], "categorical_crossentropy", 0.1)
     Y3 = np.eye(3)[:, [0, 1, 2, 1]]  # one-hot labels, shape (3, 4)
 
     y_pred = model._forward(X)
@@ -118,7 +118,7 @@ def test_three_output_softmax_model_gradients_match_numerical():
 def test_backward_raises_when_hidden_softmax_has_no_derivative():
     # Softmax is only supported as the output layer, like sigmoid.
     np.random.seed(0)
-    model = Model(2, [(3, "softmax"), (3, "softmax")], "categorical_logloss", 0.1, 42)
+    model = Model(2, [(3, "softmax"), (3, "softmax")], "categorical_crossentropy", 0.1)
     Y3 = np.eye(3)[:, [0, 1, 2, 1]]
     y_pred = model._forward(X)
     with pytest.raises(ValueError, match="derivate"):

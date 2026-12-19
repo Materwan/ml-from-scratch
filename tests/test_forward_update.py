@@ -11,7 +11,7 @@ X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]], dtype=float)
 def make_model(arch, lr=0.1):
     """Hidden layers use ReLU, the output layer sigmoid."""
     layers = [(s, "relu") for s in arch[:-1]] + [(arch[-1], "sigmoid")]
-    return Model(2, layers, "logloss", lr, 42)
+    return Model(2, layers, "binary_crossentropy", lr)
 
 
 def reference_forward(weights, biases, X):
