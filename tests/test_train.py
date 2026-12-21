@@ -85,14 +85,14 @@ def test_train_raises_clear_error_on_empty_training_set(tmp_path):
 
 
 def test_three_class_softmax_model_learns_clusters(tmp_path):
-    # Three clusters, one per class, labelled 0, 1, 2 (one-hot targets).
+    # Three clusters, one per class, labelled 0, 1, 2 (class indices).
     X3 = np.array([[0.0, 0.1, 1.0, 1.1, 0.0, 0.1], [0.0, 0.1, 0.0, 0.1, 1.0, 1.1]])
     labels = np.array([0, 0, 1, 1, 2, 2])
-    Y3 = np.eye(3)[:, labels]
+    Y3 = labels.reshape(1, -1)
     model = Model(
         2,
         [(8, "relu"), (3, "softmax")],
-        "categorical_crossentropy",
+        "sparse_categorical_crossentropy",
         0.5,
         rng=np.random.default_rng(0),
     )

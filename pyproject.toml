@@ -19,7 +19,7 @@ dev = [
 ]
 
 [project.optional-dependencies]
-bench = ["torch"]
+bench = ["torch", "torchvision", "matplotlib"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

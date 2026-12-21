@@ -54,22 +54,32 @@ def binary_crossentropy(y_pred: np.ndarray, y_true: np.ndarray):
     return -(1 / m) * np.sum(y_true * np.log(p) + (1 - y_true) * np.log(1 - p))
 
 
-def categorical_crossentropy(y_pred: np.ndarray, y_true: np.ndarray):
-    """From logits."""
-    _check_same_shape(y_pred, y_true)
+def _sparse_to_one_hot(y_pred: np.ndarray, y_true: np.ndarray) -> np.ndarray:
+    labels = y_true.reshape(-1).astype(int)
+    return np.eye(y_pred.shape[0])[labels].T
+
+
+def sparse_categorical_crossentropy(y_pred: np.ndarray, y_true: np.ndarray):
+    """From logits. y_true holds class indices, shape (1, m)."""
+    if y_true.shape != (1, y_pred.shape[1]):
+        raise ValueError(
+            f"y_true must be class indices of shape (1, {y_pred.shape[1]}), "
+            f"got {y_true.shape}."
+        )
 
     eps = 1e-7
     p = np.clip(y_pred, eps, 1 - eps)
-    m = y_true.shape[1]
+    m = y_pred.shape[1]
+    labels = y_true.reshape(-1).astype(int)
 
-    return -(1 / m) * np.sum(y_true * np.log(p))
+    return -(1 / m) * np.sum(np.log(p[labels, np.arange(m)]))
 
 
 ACTIVATIONS = {"relu": ReLu, "sigmoid": sigmoid, "softmax": softmax}
 ACTIVATION_DERIVATIVES = {"relu": dReLu}
 LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
     "binary_crossentropy": binary_crossentropy,
-    "categorical_crossentropy": categorical_crossentropy,
+    "sparse_categorical_crossentropy": sparse_categorical_crossentropy,
 }
 
 
@@ -95,10 +105,10 @@ class Model:
             raise ValueError(
                 "The model does not accept relu as activation of the last layer."
             )
-        if layers[-1][1] == "softmax" and loss != "categorical_crossentropy":
+        if layers[-1][1] == "softmax" and loss != "sparse_categorical_crossentropy":
             raise ValueError(
                 "Activation 'softmax' for last layer "
-                "is only compatible with categorical_crossentropy loss."
+                "is only compatible with sparse_categorical_crossentropy loss."
             )
         if layers[-1][1] == "sigmoid" and loss != "binary_crossentropy":
             raise ValueError(
@@ -177,6 +187,8 @@ class Model:
     def _backward(
         self, y_pred: np.ndarray, y_true: np.ndarray
     ) -> Tuple[List[np.ndarray], List[np.ndarray]]:
+        if self.loss_name == "sparse_categorical_crossentropy":
+            y_true = _sparse_to_one_hot(y_pred, y_true)
         if y_pred.shape != y_true.shape:
             raise ValueError(
                 "Shape not equal: y_pred shape must be equal to y_true shape, "

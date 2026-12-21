@@ -21,7 +21,7 @@ from ml_from_scratch.model import Model  # noqa: E402
 XOR_X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]], dtype=float)
 XOR_Y = np.array([[0, 1, 1, 0]], dtype=float)
 CLUSTER_X = np.array([[0.0, 0.1, 1.0, 1.1, 0.0, 0.1], [0.0, 0.1, 0.0, 0.1, 1.0, 1.1]])
-CLUSTER_Y = np.eye(3)[:, np.array([0, 0, 1, 1, 2, 2])]
+CLUSTER_Y = np.array([[0, 0, 1, 1, 2, 2]])
 
 CASES = {
     "xor": dict(
@@ -36,7 +36,7 @@ CASES = {
         X=CLUSTER_X,
         Y=CLUSTER_Y,
         batch=3,
-        loss="categorical_crossentropy",
+        loss="sparse_categorical_crossentropy",
         lr=0.5,
         layers=[{"size": 8, "activation": "relu"}, {"size": 3, "activation": "softmax"}],
     ),
@@ -101,7 +101,7 @@ def test_epoch_loss_is_weighted_by_samples_with_uneven_batches():
     X3, Y3 = CLUSTER_X, CLUSTER_Y
     conf = {
         "input_size": 2,
-        "loss": "categorical_crossentropy",
+        "loss": "sparse_categorical_crossentropy",
         "learning_rate": 0.5,
         "layers": CASES["three_class_softmax"]["layers"],
     }

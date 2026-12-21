@@ -27,7 +27,7 @@ ACTIVATIONS = {
 }
 LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
     "binary_crossentropy": torch.nn.BCELoss(),
-    "categorical_crossentropy": torch.nn.CrossEntropyLoss(),
+    "sparse_categorical_crossentropy": torch.nn.CrossEntropyLoss(),
 }
 
 
@@ -108,7 +108,9 @@ class TorchModel(torch.nn.Module):
         return x
 
     def calc_loss(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
-
+        if isinstance(self.loss, torch.nn.CrossEntropyLoss):
+            # CrossEntropyLoss takes class indices of shape (batch,), not float (batch, 1).
+            y_true = y_true.reshape(-1).long()
         return self.loss(y_pred, y_true)
 
     def _train_epoch(self, ds: TorchDataset) -> float:
@@ -240,26 +242,3 @@ def copy_weights_from(scratch, model: TorchModel):
         for i, lin in enumerate(linears):
             lin.weight.copy_(torch.from_numpy(scratch.weights[i]).float())
             lin.bias.copy_(torch.from_numpy(scratch.bias[i].ravel()).float())
-
-
-def run_torch(config_file: str):
-    data, train_ds, test_ds, epoch, seed = load_config(config_file)
-
-    torch.manual_seed(seed)
-
-    model = TorchModel.from_conf(data["model"])
-
-    train_ds = ds_to_tensor(train_ds)
-    test_ds = ds_to_tensor(test_ds)
-
-    run_dir = init_log(torch=__import__("torch").__version__)
-    copy_config(config_file, run_dir / "config.yaml")
-
-    try:
-        model.train(train_ds, test_ds, epoch, run_dir)
-    except Exception as e:
-        shutil.rmtree(run_dir)
-        raise e
-
-    print(f"Log write at {run_dir}")
-    return run_dir
