@@ -16,8 +16,8 @@ Phase goal: a clean, tested v0.1 before 20 December 2026.
 - He initialisation for the weights (normal, standard deviation `sqrt(2 / n_in)`), biases start at zero;
 - a single top-level `seed` in the config seeds NumPy before the weights are drawn, so the same config gives the same run;
 - forward pass for any number of layers, including a single layer (logistic regression);
-- ReLU for hidden layers, sigmoid (`binary_crossentropy`) or softmax (`categorical_crossentropy`) for the output layer;
-- mean binary cross-entropy, with `eps = 1e-7` clipping to avoid `log(0)`, and categorical cross-entropy for one-hot labels;
+- ReLU for hidden layers, sigmoid (`binary_crossentropy`) or softmax (`sparse_categorical_crossentropy`) for the output layer;
+- mean binary cross-entropy, with `eps = 1e-7` clipping to avoid `log(0)`, and sparse categorical cross-entropy for integer class labels;
 - full backpropagation: output `dZ = (ŷ - y) / m`, then layer by layer upwards;
 - gradient descent update of weights and biases, full batch or mini-batch (consecutive slices, no shuffling);
 - optional validation split: the last `val_split` fraction of the samples is evaluated after each epoch, without updating the weights;
@@ -80,7 +80,7 @@ from ml_from_scratch.config import check_config
 check_config("example.yaml")
 ```
 
-Accepted activations: `relu`, `sigmoid`, `softmax`. Only `relu` has a hidden-layer derivative, so it is the only activation that trains in a hidden layer; `softmax` is meant for a multi-class output layer. Accepted losses: `binary_crossentropy` (with `sigmoid`) and `categorical_crossentropy` (with `softmax`, one-hot labels). The former names `logloss` and `categorical_logloss` are rejected.
+Accepted activations: `relu`, `sigmoid`, `softmax`. Only `relu` has a hidden-layer derivative, so it is the only activation that trains in a hidden layer; `softmax` is meant for a multi-class output layer. Accepted losses: `binary_crossentropy` (with `sigmoid`) and `sparse_categorical_crossentropy` (with `softmax`, integer class labels, shape (1, m)). The former names `logloss` and `categorical_logloss` are rejected.
 
 ## Run
 
@@ -189,7 +189,7 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 
 ## Known limitations
 
-- The output layer is assumed to be sigmoid + `binary_crossentropy`, or softmax + `categorical_crossentropy`: `backward` uses `ŷ - y` there without checking the activation or the loss. Any other pairing gives wrong gradients silently.
+- The output layer is assumed to be sigmoid + `binary_crossentropy`, or softmax + `sparse_categorical_crossentropy`: `backward` uses `ŷ - y` there without checking the activation or the loss. Any other pairing gives wrong gradients silently.
 - Hidden layers need a derivative in `ACTIVATION_DERIVATIVES`, so only ReLU works there today; `sigmoid` or `softmax` in a hidden layer raises an error in `backward`.
 - Mini-batches are consecutive slices in the order given: there is no shuffling between epochs.
 - Validation is a fixed split of the last samples, not a random one, and there is no accuracy: `history.csv` only holds losses.
@@ -199,7 +199,7 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 - [x] training driven by the config file (epochs, batch size, seed) with the loss logged to CSV;
 - [x] validation split and test loss in the history;
 - [x] logged epoch loss is the mean over the epoch's samples;
-- [ ] a multi-class example config (softmax + `categorical_crossentropy`) with its own demo data; shuffling between epochs;
+- [ ] a multi-class example config (softmax + `sparse_categorical_crossentropy`) with its own demo data; shuffling between epochs;
 - [ ] comparison with an equivalent PyTorch implementation (same init, same seed);
 - [ ] MNIST with a dense network from scratch, with a target accuracy written down before the run;
 - [ ] `v0.1` tag.

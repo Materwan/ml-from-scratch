@@ -14,7 +14,7 @@ EXAMPLE_YAML = str(Path(__file__).resolve().parents[1] / "example.yaml")
 X = np.array([[0, 1, 0, 1], [0, 0, 1, 1]], dtype=float)
 CATEGORICAL_MODEL = {
     "input_size": 2,
-    "loss": "categorical_crossentropy",
+    "loss": "sparse_categorical_crossentropy",
     "learning_rate": 0.5,
     "layers": [{"size": 4, "activation": "relu"}, {"size": 3, "activation": "softmax"}],
 }
@@ -66,10 +66,10 @@ def test_forward_raises_on_bad_input_size():
 
 
 def test_old_loss_names_are_rejected():
-    # Renamed to binary_crossentropy / categorical_crossentropy.
+    # Renamed to binary_crossentropy / sparse_categorical_crossentropy.
     with pytest.raises(ValueError, match="binary_crossentropy"):
         Model(2, [(1, "sigmoid")], "logloss", 0.1)
-    with pytest.raises(ValueError, match="categorical_crossentropy"):
+    with pytest.raises(ValueError, match="sparse_categorical_crossentropy"):
         Model(2, [(3, "softmax")], "categorical_logloss", 0.1)
 
 
@@ -132,11 +132,11 @@ def test_rejects_softmax_output_with_binary_loss():
 
 def test_rejects_sigmoid_output_with_categorical_loss():
     with pytest.raises(ValueError, match="sigmoid"):
-        Model(2, [(1, "sigmoid")], "categorical_crossentropy", 0.1)
+        Model(2, [(1, "sigmoid")], "sparse_categorical_crossentropy", 0.1)
 
 
 def test_softmax_forward_gives_one_column_per_example_summing_to_one():
-    model = Model(2, [(4, "relu"), (3, "softmax")], "categorical_crossentropy", 0.1)
+    model = Model(2, [(4, "relu"), (3, "softmax")], "sparse_categorical_crossentropy", 0.1)
     y = model._forward(X)
     assert y.shape == (3, X.shape[1])
     np.testing.assert_allclose(y.sum(axis=0), 1.0)
@@ -144,7 +144,7 @@ def test_softmax_forward_gives_one_column_per_example_summing_to_one():
 
 def test_from_conf_reads_categorical_config():
     model = Model.from_conf(CATEGORICAL_MODEL)
-    assert model.loss.__name__ == "categorical_crossentropy"
+    assert model.loss.__name__ == "sparse_categorical_crossentropy"
     assert model.activation_fn == ["relu", "softmax"]
     assert model.lr == 0.5
     assert model.weights[-1].shape == (3, 4)

@@ -93,8 +93,8 @@ def test_backward_raises_when_hidden_activation_has_no_derivative():
 
 def test_three_output_softmax_model_gradients_match_numerical():
     # Softmax output with categorical cross-entropy: backward's ŷ - y shortcut applies.
-    model = Model(2, [(4, "relu"), (3, "softmax")], "categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
-    Y3 = np.eye(3)[:, [0, 1, 2, 1]]  # one-hot labels, shape (3, 4)
+    model = Model(2, [(4, "relu"), (3, "softmax")], "sparse_categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
+    Y3 = np.array([[0, 1, 2, 1]])  # class indices, shape (1, 4)
 
     y_pred = model._forward(X)
     assert y_pred.shape == (3, 4)
@@ -113,8 +113,8 @@ def test_three_output_softmax_model_gradients_match_numerical():
 
 def test_backward_raises_when_hidden_softmax_has_no_derivative():
     # Softmax is only supported as the output layer, like sigmoid.
-    model = Model(2, [(3, "softmax"), (3, "softmax")], "categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
-    Y3 = np.eye(3)[:, [0, 1, 2, 1]]
+    model = Model(2, [(3, "softmax"), (3, "softmax")], "sparse_categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
+    Y3 = np.array([[0, 1, 2, 1]])
     y_pred = model._forward(X)
     with pytest.raises(ValueError, match="derivate"):
         model._backward(y_pred, Y3)

@@ -51,22 +51,22 @@ def test_loss_raises_on_shape_mismatch(model):
 
 def test_categorical_loss_matches_manual_value():
     # Three classes, two examples: class 0 then class 2.
-    model = Model(2, [(3, "softmax")], "categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
-    y_true = np.eye(3)[:, [0, 2]]
+    model = Model(2, [(3, "softmax")], "sparse_categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
+    y_true = np.array([[0, 2]])
     y_pred = np.array([[0.7, 0.1], [0.2, 0.3], [0.1, 0.6]])
     expected = -(np.log(0.7) + np.log(0.6)) / 2
     assert model._calc_loss(y_pred, y_true) == pytest.approx(expected)
 
 
 def test_categorical_loss_raises_on_shape_mismatch():
-    model = Model(2, [(3, "softmax")], "categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
+    model = Model(2, [(3, "softmax")], "sparse_categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
     with pytest.raises(ValueError):
-        model._calc_loss(np.full((3, 2), 1 / 3), np.eye(3)[:, :1])
+        model._calc_loss(np.full((3, 2), 1 / 3), np.array([[0]]))
 
 
 def test_categorical_loss_is_finite_when_predictions_saturate():
     # Zeros and ones in the prediction must be clipped, as in the binary loss.
-    model = Model(2, [(3, "softmax")], "categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
-    y_true = np.eye(3)[:, [0, 1]]
+    model = Model(2, [(3, "softmax")], "sparse_categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
+    y_true = np.array([[0, 1]])
     y_pred = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
     assert np.isfinite(model._calc_loss(y_pred, y_true))

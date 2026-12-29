@@ -27,7 +27,7 @@ ACTIVATIONS = {
 }
 LOSSES: Dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
     "binary_crossentropy": torch.nn.BCELoss(),
-    "categorical_crossentropy": torch.nn.CrossEntropyLoss(),
+    "sparse_categorical_crossentropy": torch.nn.CrossEntropyLoss(),
 }
 
 
@@ -108,7 +108,9 @@ class TorchModel(torch.nn.Module):
         return x
 
     def calc_loss(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
-
+        if isinstance(self.loss, torch.nn.CrossEntropyLoss):
+            # CrossEntropyLoss takes class indices of shape (batch,), not float (batch, 1).
+            y_true = y_true.reshape(-1).long()
         return self.loss(y_pred, y_true)
 
     def _train_epoch(self, ds: TorchDataset) -> float:
