@@ -1,0 +1,16 @@
+epochs: 10
+seed: 42
+model:
+  input_size: 784
+  loss: sparse_categorical_crossentropy
+  learning_rate: 0.1
+  layers:
+    - size: 128
+      activation: relu
+    - size: 10
+      activation: softmax
+data:
+  name: npz
+  path: data/mnist.npz
+  batch_size: 64
+  val_split: 0.1

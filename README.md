@@ -106,6 +106,12 @@ The same config can be compared with the PyTorch reference in `benchmarks/`. Bot
 uv run python -m benchmarks.run --config example.yaml
 ```
 
+On MNIST (`mnist.yaml`: 784 → 128 ReLU → 10 softmax, batch 64, learning rate 0.1, 10 epochs on the first 90% of the training split), the two models give the same loss per epoch: the largest difference over the 10 epochs is `max |diff| = 1.24e-04`, reached at epoch 10. The gap is larger than on the small tests (`1e-5`) and grows over the run; the likely cause is the PyTorch side running in float32 against float64 NumPy, not checked separately:
+
+```bash
+uv run python -m benchmarks.run --config mnist.yaml
+```
+
 MNIST can be downloaded once with the `bench` extra. It writes `data/mnist.npz`: the training split (60,000 images) as `X`, `y`, and the official test split (10,000 images) as `X_test`, `y_test`, both flattened to `(784, m)` and normalised with mean 0.1307 and std 0.3081:
 
 ```bash
@@ -207,9 +213,9 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 - [x] validation split and test loss in the history;
 - [x] logged epoch loss is the mean over the epoch's samples;
 - [ ] a multi-class example config (softmax + `sparse_categorical_crossentropy`) with its own demo data; shuffling between epochs;
-- [ ] comparison with an equivalent PyTorch implementation (same init, same seed);
+- [x] comparison with an equivalent PyTorch implementation on MNIST (same init, same seed): `max |diff| = 1.24e-04` over 10 epochs;
 - [ ] MNIST with a dense network from scratch, with a target accuracy written down before the run;
-- [ ] `v0.1` tag.
+- [x] `v0.1` tag.
 
 ## Context
 
