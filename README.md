@@ -118,6 +118,8 @@ uv run python -m benchmarks.run --config mnist.yaml
 
 **Target: 97 % accuracy on the 10 000 validation samples** after the last epoch. The official 10 000-image test split is not used for this number.
 
+**Result** (one run, seed 42, reported by the machine that ran it): validation accuracy **97.78 %** (target met), train accuracy 99.99 %. The best checkpoint (lowest validation loss, 0.08014) is epoch 10. The gap between train and validation accuracy shows some overfitting; no regularisation was tried.
+
 MNIST can be downloaded once with the `bench` extra. It writes `data/mnist.npz`: the training split (60,000 images) as `X`, `y`, and the official test split (10,000 images) as `X_test`, `y_test`, both flattened to `(784, m)` and normalised with mean 0.1307 and std 0.3081:
 
 ```bash
@@ -223,7 +225,7 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 - [x] logged epoch loss is the mean over the epoch's samples;
 - [x] a multi-class example config (softmax + `sparse_categorical_crossentropy`) with its own demo data (`clusters.yaml`); shuffling between epochs;
 - [x] comparison with an equivalent PyTorch implementation on MNIST (same init, same seed): `max |diff| = 1.24e-04` over 10 epochs;
-- [ ] MNIST with a dense network from scratch, with a target accuracy written down before the run;
+- [x] MNIST with a dense network from scratch, with a target accuracy written down before the run (97.78 % validation);
 - [x] `v0.1` tag.
 
 ## Context
