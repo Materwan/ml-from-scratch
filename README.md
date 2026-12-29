@@ -19,7 +19,7 @@ Phase goal: a clean, tested v0.1 before 20 December 2026.
 - ReLU for hidden layers, sigmoid (`binary_crossentropy`) or softmax (`sparse_categorical_crossentropy`) for the output layer;
 - mean binary cross-entropy, with `eps = 1e-7` clipping to avoid `log(0)`, and sparse categorical cross-entropy for integer class labels;
 - full backpropagation: output `dZ = (ŷ - y) / m`, then layer by layer upwards;
-- gradient descent update of weights and biases, full batch or mini-batch (consecutive slices, no shuffling);
+- gradient descent update of weights and biases, full batch or mini-batch (samples reshuffled at each epoch, see below);
 - optional validation split: the last `val_split` fraction of the samples is evaluated after each epoch, without updating the weights;
 - datasets: `xor` (built in) and `npz` (a file with arrays `X` and `y`);
 - config validation: missing keys, unexpected keys and wrong types are reported with their path;
@@ -68,9 +68,9 @@ data:
 | `epochs` | yes | number of passes over the training set |
 | `seed` | yes | seed for NumPy, set before the weights are drawn |
 | `model.input_size`, `model.loss`, `model.learning_rate`, `model.layers` | yes | the network (see below) |
-| `data.name` | yes | `xor` or `npz` |
+| `data.name` | yes | `xor`, `clusters` (three generated classes) or `npz` |
 | `data.path` | for `npz` | path to the `.npz` file |
-| `data.batch_size` | yes | positive; consecutive samples per gradient update |
+| `data.batch_size` | yes | positive; samples per gradient update |
 | `data.val_split` | yes | fraction in `[0, 1)` of the last samples held out as a validation set |
 
 Unknown keys are rejected, so `seed` must sit at the top level, not under `model`. Check a config without training it:
@@ -106,11 +106,17 @@ The same config can be compared with the PyTorch reference in `benchmarks/`. Bot
 uv run python -m benchmarks.run --config example.yaml
 ```
 
-On MNIST (`mnist.yaml`: 784 → 128 ReLU → 10 softmax, batch 64, learning rate 0.1, 10 epochs on the first 90% of the training split), the two models give the same loss per epoch: the largest difference over the 10 epochs is `max |diff| = 1.24e-04`, reached at epoch 10. The gap is larger than on the small tests (`1e-5`) and grows over the run; the likely cause is the PyTorch side running in float32 against float64 NumPy, not checked separately:
+On MNIST (`mnist.yaml`: 784 → 128 ReLU → 10 softmax, batch 64, learning rate 0.1, 15 epochs, 50 000 training and 10 000 validation samples), the two models give nearly the same loss per epoch: the largest difference over the 15 epochs is `max |diff| = 3.31e-04`, at epoch 6. The gap is larger than on the small tests (`1e-5`) and does not grow steadily; the likely cause is the PyTorch side running in float32 against float64 NumPy, not checked separately:
 
 ```bash
 uv run python -m benchmarks.run --config mnist.yaml
 ```
+
+### MNIST target (written before the run)
+
+`mnist.yaml` is trained once with the NumPy model. Settings: 784 → 128 (ReLU) → 10 (softmax), `sparse_categorical_crossentropy`, SGD without momentum, learning rate 0.1, batch 64, 15 epochs, seed 42, 50 000 training samples and 10 000 validation samples (the last 10 000 of the 60 000 training images).
+
+**Target: 97 % accuracy on the 10 000 validation samples** after the last epoch. The official 10 000-image test split is not used for this number.
 
 MNIST can be downloaded once with the `bench` extra. It writes `data/mnist.npz`: the training split (60,000 images) as `X`, `y`, and the official test split (10,000 images) as `X_test`, `y_test`, both flattened to `(784, m)` and normalised with mean 0.1307 and std 0.3081:
 
@@ -145,7 +151,7 @@ If training raises an exception, the run directory is removed.
 uv run pytest
 ```
 
-The suite (131 tests) covers:
+The suite (138 tests) covers:
 
 - `test_activations.py`: ReLU, its derivative, sigmoid and softmax, including the overflow case;
 - `test_model.py`: weight and bias shapes, building a model from a config, single-layer and softmax forward passes, evaluation leaving the weights unchanged, input and config validation, the loss/activation pairing rules (and the rejection of the old loss names), and the retry of a checkpoint write on a locked file;
@@ -154,6 +160,7 @@ The suite (131 tests) covers:
 - `test_loss.py`: binary cross-entropy values, batch mean, saturation and shape errors; categorical cross-entropy value, saturation and shape error;
 - `test_config.py`: `check_config` (types, optional `path`, unexpected keys, a missing top-level `seed`, a `seed` under `model`), `load_config` (returns the config, train and test datasets, epochs and seed), `copy_config`;
 - `test_dataset.py`: the validation split, mini-batching, `load_data` for `xor` and `npz`, and its input checks;
+- `test_shuffle.py`: the three-class generator (balanced, mixed so every split has all classes), the per-epoch shuffle (same samples and labels, same batch sizes, reproducible from seed and epoch, different each epoch), and accuracy for a sigmoid and a softmax output;
 - `test_log.py`: timestamps, run directory names (two runs in the same second get two directories), `env.txt` (including the extra dependency versions on its first line), and CSV column order;
 - `test_train.py`: XOR is learned with the example config, training lowers the loss (full batch and mini-batch), the history CSV columns, the test loss column, the logged epoch loss is the mean over the samples, the checkpoints (`last.npz` holds the final weights, `best.npz` the best epoch, and a stored test loss of 0.0 is read as 0.0), and a 3-class softmax model learns three clusters;
 - `test_data.py` (no network): the MNIST conversion (`to_arrays` shapes, dtypes and normalisation, and the `to_npz` file with the train and test splits);
@@ -192,11 +199,13 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 |---|---|
 | `ml_from_scratch/model.py` | `Model`: validation, initialisation, `from_conf`, `forward`, `calc_loss`, `backward`, `update`, `train` (epoch loop with validation, checkpoints and a tqdm progress bar), `load_checkpoint`; activation and loss tables; `run_scratch`, which seeds NumPy, builds the model, creates the run and trains |
 | `ml_from_scratch/config.py` | `check_config`, `load_config` (config, train and test datasets, epochs, seed), `copy_config`: YAML reading and structure validation |
-| `ml_from_scratch/dataset.py` | `load_data`, the `xor` and `npz` sources, validation split and mini-batching |
+| `ml_from_scratch/dataset.py` | `load_data`, the `xor`, `clusters` and `npz` sources, validation split, mini-batching and `shuffle_batches` |
 | `ml_from_scratch/log.py` | run directory creation, `env.txt` (environment, extra dependency versions and git commit), CSV helpers |
 | `ml_from_scratch/main.py` | entry point: calls `run_scratch` on the config file |
 | `benchmarks/` | `run.py` (NumPy and PyTorch side by side, per-epoch loss table), `torch_ref.py`, a PyTorch version of the same model and loop for comparison, and `data.py`, the MNIST download to `data/mnist.npz` |
 | `example.yaml` | example config: model and XOR data |
+| `clusters.yaml` | three-class softmax config on generated clusters (`clusters`) |
+| `mnist.yaml` | MNIST config: 784-128-10, reads `data/mnist.npz` |
 | `tests/` | pytest suite (see above), with `conftest.py` |
 | `pyproject.toml` | project metadata, dependencies (`torch` and `torchvision` in the `bench` extra), pytest settings |
 
@@ -204,15 +213,15 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 
 - The output layer must be sigmoid + `binary_crossentropy`, or softmax + `sparse_categorical_crossentropy`: `backward` uses `ŷ - y` there, so `Model.__init__` raises `ValueError` on any other pairing of the last layer's activation and the loss.
 - Hidden layers need a derivative in `ACTIVATION_DERIVATIVES`, so only ReLU works there today; `sigmoid` or `softmax` in a hidden layer raises an error in `backward`.
-- Mini-batches are consecutive slices in the order given: there is no shuffling between epochs.
-- Validation is a fixed split of the last samples, not a random one, and there is no accuracy: `history.csv` only holds losses.
+- Mini-batches are reshuffled each epoch from `seed` and the epoch number (`shuffle_batches`), so a run is reproducible. The order inside an epoch is still the only randomness besides the initial weights.
+- Validation is a fixed split of the last samples, not a random one. `history.csv` only holds losses; accuracy (train and validation) is printed once at the end of a run.
 
 ## Next steps
 
 - [x] training driven by the config file (epochs, batch size, seed) with the loss logged to CSV;
 - [x] validation split and test loss in the history;
 - [x] logged epoch loss is the mean over the epoch's samples;
-- [ ] a multi-class example config (softmax + `sparse_categorical_crossentropy`) with its own demo data; shuffling between epochs;
+- [x] a multi-class example config (softmax + `sparse_categorical_crossentropy`) with its own demo data (`clusters.yaml`); shuffling between epochs;
 - [x] comparison with an equivalent PyTorch implementation on MNIST (same init, same seed): `max |diff| = 1.24e-04` over 10 epochs;
 - [ ] MNIST with a dense network from scratch, with a target accuracy written down before the run;
 - [x] `v0.1` tag.

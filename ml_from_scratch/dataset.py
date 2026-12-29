@@ -10,6 +10,16 @@ def make_xor() -> Tuple[np.ndarray, np.ndarray]:
     return X, y
 
 
+def make_clusters(n_per_class: int = 100, seed: int = 0) -> Tuple[np.ndarray, np.ndarray]:
+    """Three Gaussian clusters, labels 0, 1, 2. Shuffled so every split has all classes."""
+    rng = np.random.default_rng(seed)
+    centers = np.array([[0.0, 0.0], [3.0, 0.0], [0.0, 3.0]])
+    X = np.concatenate([c + 0.5 * rng.standard_normal((2, n_per_class)).T for c in centers]).T
+    y = np.repeat(np.arange(3.0), n_per_class).reshape(1, -1)
+    order = rng.permutation(X.shape[1])
+    return X[:, order], y[:, order]
+
+
 def from_npz(path: str) -> Tuple[np.ndarray, np.ndarray]:
     d = np.load(path)
     return d["X"], d["y"]
@@ -17,6 +27,7 @@ def from_npz(path: str) -> Tuple[np.ndarray, np.ndarray]:
 
 SOURCES: Dict[str, Callable[[Any], Tuple[np.ndarray, np.ndarray]]] = {
     "xor": make_xor,
+    "clusters": make_clusters,
     "npz": from_npz,
 }
 
@@ -45,6 +56,21 @@ def split_batch(X: np.ndarray, y: np.ndarray, batch_size: int) -> Dataset:
     if X.size == 0:
         return []
     return list(zip(chunk_by_size(X, batch_size), chunk_by_size(y, batch_size)))
+
+
+def shuffle_batches(ds: Dataset, seed: int, epoch: int) -> Dataset:
+    """Reshuffle the samples and re-batch them with the same batch size.
+
+    The permutation comes from its own generator seeded by (seed, epoch), so each
+    epoch gets a different order and the same run always gets the same orders.
+    """
+    if not ds:
+        return ds
+    X = np.concatenate([_X for _X, _ in ds], axis=-1)
+    y = np.concatenate([_y for _, _y in ds], axis=-1)
+    order = np.random.default_rng([seed, epoch]).permutation(X.shape[-1])
+    batch_size = ds[0][0].shape[-1]
+    return split_batch(X[:, order], y[:, order], batch_size)
 
 
 def load_data(

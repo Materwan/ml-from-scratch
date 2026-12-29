@@ -1,7 +1,7 @@
 import numpy as np
 import csv, yaml, time, os, shutil
 from pathlib import Path
-from .dataset import Dataset
+from .dataset import Dataset, shuffle_batches
 from .log import init_log, write_head, write_line, now
 from .config import load_config, copy_config
 from typing import List, Tuple, Dict, Callable, Any
@@ -257,6 +257,20 @@ class Model:
 
         return weighted_loss / samples
 
+    def accuracy(self, ds: Dataset) -> float:
+        """Share of correct predictions: threshold 0.5 for one output, argmax otherwise."""
+        correct = 0
+        samples = 0
+        for _X, _y in ds:
+            y_pred = self._forward(_X)
+            if y_pred.shape[0] == 1:
+                hit = (y_pred >= 0.5) == (_y >= 0.5)
+            else:
+                hit = np.argmax(y_pred, axis=0) == _y.reshape(-1).astype(int)
+            correct += int(np.sum(hit))
+            samples += _y.shape[-1]
+        return correct / samples
+
     def params(self) -> Dict[str, np.ndarray]:
         res = {}
         for i in range(self.nb_layers):
@@ -275,12 +289,14 @@ class Model:
         test_ds: Dataset,
         epochs: int,
         run_dir: Path,
+        seed: int | None = None,
     ):
         if len(train_ds) == 0:
             raise ValueError("Train dataset is empty.")
 
         best = float("inf")
         last: Dict[str, Any] = {}
+        epoch_ds = train_ds
 
         with open(run_dir / "history.csv", "w") as file:
             writer = csv.writer(file, lineterminator="\n")
@@ -294,7 +310,9 @@ class Model:
             for epoch in tr:
 
                 start = time.time()
-                train_loss = self._train_epoch(train_ds)
+                if seed is not None:
+                    epoch_ds = shuffle_batches(train_ds, seed, epoch)
+                train_loss = self._train_epoch(epoch_ds)
                 train_s = time.time() - start
 
                 metrics = {
@@ -362,7 +380,11 @@ def run_scratch(config_file: str) -> Path:
     copy_config(config_file, run_dir / "config.yaml")
 
     try:
-        model.train(train_ds, test_ds, epoch, run_dir)
+        model.train(train_ds, test_ds, epoch, run_dir, seed=seed)
+        print(f"accuracy: train {model.accuracy(train_ds):.4f}", end="")
+        if test_ds:
+            print(f", validation {model.accuracy(test_ds):.4f}", end="")
+        print()
     except Exception as e:
         shutil.rmtree(run_dir)
         raise e
