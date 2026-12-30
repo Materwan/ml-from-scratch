@@ -11,6 +11,7 @@ ORDER = [
     "lr",
     "train_s",
     "test_s",
+    "test_acc",
     "total_s",
     "finished_at",
 ]

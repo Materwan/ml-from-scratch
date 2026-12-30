@@ -70,3 +70,19 @@ def test_categorical_loss_is_finite_when_predictions_saturate():
     y_true = np.array([[0, 1]])
     y_pred = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
     assert np.isfinite(model._calc_loss(y_pred, y_true))
+
+
+def test_sparse_loss_rejects_non_integer_labels():
+    model = Model(2, [(3, "softmax")], "sparse_categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
+    y_pred = np.full((3, 2), 1 / 3)
+    with pytest.raises(ValueError, match="integer"):
+        model._calc_loss(y_pred, np.array([[0.0, 1.0]]))
+
+
+def test_sparse_loss_rejects_labels_out_of_range():
+    model = Model(2, [(3, "softmax")], "sparse_categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
+    y_pred = np.full((3, 2), 1 / 3)
+    with pytest.raises(ValueError, match=r"\[0, 3\)"):
+        model._calc_loss(y_pred, np.array([[0, 3]]))
+    with pytest.raises(ValueError, match=r"\[0, 3\)"):
+        model._calc_loss(y_pred, np.array([[-1, 0]]))

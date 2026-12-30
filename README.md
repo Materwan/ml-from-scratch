@@ -95,7 +95,7 @@ Without argument, `main` loads `./example.yaml`. It trains for `epochs` epochs, 
 
 - `config.yaml`: a copy of the config used;
 - `env.txt`: Python, OS and numpy versions on the first line, and the git commit (marked `dirty` if there are uncommitted or untracked changes, `unknown` outside a git repository) on the second;
-- `history.csv`: one row per epoch, with the columns `epoch`, `train_loss`, `lr`, `train_s`, `total_s`, `finished_at`, plus `test_loss` and `test_s` when `val_split` is not 0;
+- `history.csv`: one row per epoch, with the columns `epoch`, `train_loss`, `lr`, `train_s`, `total_s`, `finished_at`, plus `test_loss`, `test_s` and `test_acc` when `val_split` is not 0 (`test_acc` is the accuracy on the validation samples, read after each epoch);
 - `best.npz` and `last.npz`: the checkpoints described below.
 
 If `epochs` is 0, no checkpoint is written.
@@ -117,6 +117,10 @@ uv run python -m benchmarks.run --config mnist.yaml
 `mnist.yaml` is trained once with the NumPy model. Settings: 784 → 128 (ReLU) → 10 (softmax), `sparse_categorical_crossentropy`, SGD without momentum, learning rate 0.1, batch 64, 15 epochs, seed 42, 50 000 training samples and 10 000 validation samples (the last 10 000 of the 60 000 training images).
 
 **Target: 97 % accuracy on the 10 000 validation samples** after the last epoch. The official 10 000-image test split is not used for this number.
+
+Command: `uv run python -m ml_from_scratch.main mnist.yaml` (after `uv run python -m benchmarks.data`, which writes `data/mnist.npz`).
+
+**Timing.** The target was committed in `2851a2f`, after the comparison run in `7826ab6` (same config and seed, which does not measure accuracy) and before the accuracy run. The run below predates the `test_acc` column, so its `history.csv` has no accuracy column.
 
 **Result** (one run, seed 42, reported by the machine that ran it): validation accuracy **97.78 %** (target met), train accuracy 99.99 %. The best checkpoint (lowest validation loss, 0.08014) is epoch 10. The gap between train and validation accuracy shows some overfitting; no regularisation was tried.
 
@@ -153,7 +157,7 @@ If training raises an exception, the run directory is removed.
 uv run pytest
 ```
 
-The suite (138 tests) covers:
+The suite (141 tests) covers:
 
 - `test_activations.py`: ReLU, its derivative, sigmoid and softmax, including the overflow case;
 - `test_model.py`: weight and bias shapes, building a model from a config, single-layer and softmax forward passes, evaluation leaving the weights unchanged, input and config validation, the loss/activation pairing rules (and the rejection of the old loss names), and the retry of a checkpoint write on a locked file;
@@ -216,7 +220,7 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 - The output layer must be sigmoid + `binary_crossentropy`, or softmax + `sparse_categorical_crossentropy`: `backward` uses `ŷ - y` there, so `Model.__init__` raises `ValueError` on any other pairing of the last layer's activation and the loss.
 - Hidden layers need a derivative in `ACTIVATION_DERIVATIVES`, so only ReLU works there today; `sigmoid` or `softmax` in a hidden layer raises an error in `backward`.
 - Mini-batches are reshuffled each epoch from `seed` and the epoch number (`shuffle_batches`), so a run is reproducible. The order inside an epoch is still the only randomness besides the initial weights.
-- Validation is a fixed split of the last samples, not a random one. `history.csv` only holds losses; accuracy (train and validation) is printed once at the end of a run.
+- Validation is a fixed split of the last samples, not a random one. `history.csv` holds losses and the validation accuracy; the train accuracy is only printed once at the end of a run.
 
 ## Next steps
 
@@ -224,7 +228,7 @@ $$\theta \leftarrow \theta - \eta \, d\theta$$
 - [x] validation split and test loss in the history;
 - [x] logged epoch loss is the mean over the epoch's samples;
 - [x] a multi-class example config (softmax + `sparse_categorical_crossentropy`) with its own demo data (`clusters.yaml`); shuffling between epochs;
-- [x] comparison with an equivalent PyTorch implementation on MNIST (same init, same seed): `max |diff| = 1.24e-04` over 10 epochs;
+- [x] comparison with an equivalent PyTorch implementation on MNIST (same init, same seed): `max |diff| = 3.31e-04` over 15 epochs;
 - [x] MNIST with a dense network from scratch, with a target accuracy written down before the run (97.78 % validation);
 - [x] `v0.1` tag.
 

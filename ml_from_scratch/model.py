@@ -54,8 +54,23 @@ def binary_crossentropy(y_pred: np.ndarray, y_true: np.ndarray):
     return -(1 / m) * np.sum(y_true * np.log(p) + (1 - y_true) * np.log(1 - p))
 
 
+def _class_labels(y_true: np.ndarray, n_classes: int) -> np.ndarray:
+    """Integer class indices of shape (1, m), each in [0, n_classes)."""
+    if not np.issubdtype(y_true.dtype, np.integer):
+        raise ValueError(
+            f"y_true must hold integer class labels, got dtype {y_true.dtype}."
+        )
+    labels = y_true.reshape(-1)
+    if labels.min() < 0 or labels.max() >= n_classes:
+        raise ValueError(
+            f"class labels must be in [0, {n_classes}), "
+            f"got values in [{labels.min()}, {labels.max()}]."
+        )
+    return labels
+
+
 def _sparse_to_one_hot(y_pred: np.ndarray, y_true: np.ndarray) -> np.ndarray:
-    labels = y_true.reshape(-1).astype(int)
+    labels = _class_labels(y_true, y_pred.shape[0])
     return np.eye(y_pred.shape[0])[labels].T
 
 
@@ -70,7 +85,7 @@ def sparse_categorical_crossentropy(y_pred: np.ndarray, y_true: np.ndarray):
     eps = 1e-7
     p = np.clip(y_pred, eps, 1 - eps)
     m = y_pred.shape[1]
-    labels = y_true.reshape(-1).astype(int)
+    labels = _class_labels(y_true, y_pred.shape[0])
 
     return -(1 / m) * np.sum(np.log(p[labels, np.arange(m)]))
 
@@ -302,7 +317,7 @@ class Model:
             writer = csv.writer(file, lineterminator="\n")
             headers = ["epoch", "train_loss", "lr", "train_s", "total_s", "finished_at"]
             if test_ds:
-                headers += ["test_loss", "test_s"]
+                headers += ["test_loss", "test_s", "test_acc"]
             write_head(writer, headers)
 
             tr = trange(epochs)
@@ -326,9 +341,12 @@ class Model:
                 if test_ds:
                     start = time.time()
                     test_loss = self._evaluate(test_ds)
+                    test_acc = self.accuracy(test_ds)
                     test_s = time.time() - start
 
-                    metrics.update({"test_loss": test_loss, "test_s": test_s})
+                    metrics.update(
+                        {"test_loss": test_loss, "test_s": test_s, "test_acc": test_acc}
+                    )
                     last["test_loss"] = test_loss
                     score = test_loss
                 else:

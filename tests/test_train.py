@@ -71,6 +71,7 @@ def test_train_with_test_set_also_logs_test_loss(tmp_path):
         "lr",
         "train_s",
         "test_s",
+        "test_acc",
         "total_s",
         "finished_at",
     ]
@@ -187,3 +188,13 @@ def test_train_with_zero_epochs_writes_no_checkpoint(tmp_path):
     assert not (tmp_path / "best.npz").exists()
     rows = list(csv.reader((tmp_path / "history.csv").open()))
     assert len(rows) == 1
+
+
+def test_train_with_test_set_logs_accuracy_matching_the_final_model(tmp_path):
+    model = example_model()
+    test_ds = split_batch(X, Y, 2)
+    model.train(split_batch(X, Y, 2), test_ds, 3, tmp_path)
+
+    rows = list(csv.DictReader((tmp_path / "history.csv").open()))
+    assert float(rows[-1]["test_acc"]) == pytest.approx(model.accuracy(test_ds))
+    assert all(0.0 <= float(r["test_acc"]) <= 1.0 for r in rows)

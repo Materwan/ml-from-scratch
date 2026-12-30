@@ -15,7 +15,7 @@ def make_clusters(n_per_class: int = 100, seed: int = 0) -> Tuple[np.ndarray, np
     rng = np.random.default_rng(seed)
     centers = np.array([[0.0, 0.0], [3.0, 0.0], [0.0, 3.0]])
     X = np.concatenate([c + 0.5 * rng.standard_normal((2, n_per_class)).T for c in centers]).T
-    y = np.repeat(np.arange(3.0), n_per_class).reshape(1, -1)
+    y = np.repeat(np.arange(3), n_per_class).reshape(1, -1)
     order = rng.permutation(X.shape[1])
     return X[:, order], y[:, order]
 
@@ -99,7 +99,9 @@ def load_data(
     if X.ndim != 2 or y.shape[-1] != X.shape[-1]:
         raise ValueError(f"Incompatible shape : X {X.shape}, y {y.shape}")
 
-    X, y = X.astype(np.float64), y.astype(np.float64)
+    if not np.all(np.mod(y, 1) == 0):
+        raise ValueError("Labels must be integers: class indices or 0/1 targets.")
+    X, y = X.astype(np.float64), y.astype(np.int64)
 
     X_train, y_train, X_test, y_test = split_val_ds(X, y, val_split)
 
