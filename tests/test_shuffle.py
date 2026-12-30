@@ -1,6 +1,7 @@
 """Tests for the multi-class generator, the per-epoch shuffle and accuracy."""
 
 import numpy as np
+import pytest
 
 from ml_from_scratch.dataset import make_clusters, shuffle_batches, split_batch
 from ml_from_scratch.model import Model
@@ -64,3 +65,12 @@ def test_accuracy_softmax_is_argmax():
     X = np.zeros((2, 4))
     y = np.array([[2, 0, 2, 1]])
     assert model.accuracy(split_batch(X, y, 2)) == 0.5
+
+
+def test_accuracy_softmax_rejects_non_integer_or_out_of_range_labels():
+    model = Model(2, [(3, "softmax")], "sparse_categorical_crossentropy", 0.1, rng=np.random.default_rng(0))
+    X = np.zeros((2, 2))
+    with pytest.raises(ValueError, match="integer"):
+        model.accuracy(split_batch(X, np.array([[0.0, 1.0]]), 2))
+    with pytest.raises(ValueError, match=r"\[0, 3\)"):
+        model.accuracy(split_batch(X, np.array([[0, 3]]), 2))

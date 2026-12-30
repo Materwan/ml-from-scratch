@@ -55,7 +55,7 @@ def binary_crossentropy(y_pred: np.ndarray, y_true: np.ndarray):
 
 
 def _class_labels(y_true: np.ndarray, n_classes: int) -> np.ndarray:
-    """Integer class indices of shape (1, m), each in [0, n_classes)."""
+    """Flatten integer class indices from y_true (1, m) to shape (m,), each in [0, n_classes)."""
     if not np.issubdtype(y_true.dtype, np.integer):
         raise ValueError(
             f"y_true must hold integer class labels, got dtype {y_true.dtype}."
@@ -281,7 +281,7 @@ class Model:
             if y_pred.shape[0] == 1:
                 hit = (y_pred >= 0.5) == (_y >= 0.5)
             else:
-                hit = np.argmax(y_pred, axis=0) == _y.reshape(-1).astype(int)
+                hit = np.argmax(y_pred, axis=0) == _class_labels(_y, y_pred.shape[0])
             correct += int(np.sum(hit))
             samples += _y.shape[-1]
         return correct / samples
