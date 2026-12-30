@@ -2,7 +2,7 @@
 
 A dense neural network written by hand in NumPy: forward pass, backpropagation and gradient descent, no framework. The point is not performance but watching every gradient go by.
 
-**Status**: work in progress (started 17/11/2026, phase 0 of the 2026-2027 ML plan). What exists today: a fully connected MLP built from a YAML config, ReLU in the hidden layers, sigmoid or softmax at the output, binary and categorical cross-entropy, gradient descent (full batch or mini-batch), an optional validation split, a per-run log, and a test suite that checks the gradients numerically. The demo learns XOR.
+**Status**: v0.1 (tagged; checklist below complete). What exists: a fully connected MLP built from a YAML config, ReLU in the hidden layers, sigmoid or softmax at the output, binary and sparse categorical cross-entropy, gradient descent (full batch or mini-batch, reshuffled each epoch), an optional validation split with its accuracy per epoch, a per-run log, a PyTorch reference for comparison, and a test suite (142 tests) that checks the gradients numerically. The demos learn XOR and three generated clusters; the MNIST config reaches 97.78 % validation accuracy.
 
 ## Why this repo
 
@@ -120,9 +120,9 @@ uv run python -m benchmarks.run --config mnist.yaml
 
 Command: `uv run python -m ml_from_scratch.main mnist.yaml` (after `uv run python -m benchmarks.data`, which writes `data/mnist.npz`).
 
-**Timing.** The target was committed in `2851a2f`, after the comparison run in `7826ab6` (same config and seed, which does not measure accuracy) and before the accuracy run. The run below predates the `test_acc` column, so its `history.csv` has no accuracy column.
+**Timing.** The target was committed in `2851a2f`, after the comparison run in `7826ab6` (same config and seed, which does not measure accuracy). The result below comes from a rerun on the commit that contains the accuracy code.
 
-**Result** (one run, seed 42, reported by the machine that ran it): validation accuracy **97.78 %** (target met), train accuracy 99.99 %. The best checkpoint (lowest validation loss, 0.08014) is epoch 10. The gap between train and validation accuracy shows some overfitting; no regularisation was tried.
+**Result**, reproduced locally on commit `f7dd553` (files in `results/mnist_v0.1/`: `history.csv`, `env.txt`): validation accuracy after the last epoch (15) **97.78 %**, target met; train accuracy 99.99 %. The checkpoint with the lowest validation loss is epoch 10 (loss 0.0801, accuracy 97.75 %). The gap between train and validation accuracy shows some overfitting; no regularisation was tried.
 
 MNIST can be downloaded once with the `bench` extra. It writes `data/mnist.npz`: the training split (60,000 images) as `X`, `y`, and the official test split (10,000 images) as `X_test`, `y_test`, both flattened to `(784, m)` and normalised with mean 0.1307 and std 0.3081:
 
@@ -157,7 +157,7 @@ If training raises an exception, the run directory is removed.
 uv run pytest
 ```
 
-The suite (141 tests) covers:
+The suite (142 tests) covers:
 
 - `test_activations.py`: ReLU, its derivative, sigmoid and softmax, including the overflow case;
 - `test_model.py`: weight and bias shapes, building a model from a config, single-layer and softmax forward passes, evaluation leaving the weights unchanged, input and config validation, the loss/activation pairing rules (and the rejection of the old loss names), and the retry of a checkpoint write on a locked file;
